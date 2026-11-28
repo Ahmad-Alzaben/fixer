@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/money/money.dart';
@@ -109,6 +110,8 @@ void main() {
     await DriftBillRepository(current, clock: () => now).save(sampleBill());
     await current.customStatement('ALTER TABLE bills DROP COLUMN tax_mode');
     await current.customStatement('ALTER TABLE bills DROP COLUMN tax_rate');
+    await current.customStatement('DROP TABLE shared_item_shares');
+    await current.customStatement('DROP TABLE shared_items');
     await current.customStatement('PRAGMA user_version = 3');
     await current.close();
 
@@ -133,6 +136,8 @@ void main() {
       await current.customStatement('ALTER TABLE bills DROP COLUMN split_mode');
       await current.customStatement('ALTER TABLE bills DROP COLUMN tax_mode');
       await current.customStatement('ALTER TABLE bills DROP COLUMN tax_rate');
+      await current.customStatement('DROP TABLE shared_item_shares');
+      await current.customStatement('DROP TABLE shared_items');
       await current.customStatement('PRAGMA user_version = 2');
       await current.close();
 
@@ -143,6 +148,77 @@ void main() {
       expect(loaded.people.length, 2);
     },
   );
+
+  Bill withShared(Bill b) => b.copyWith(
+    sharedItems: [
+      SharedItem(
+        id: 'b1-s1',
+        price: jod('3'),
+        description: 'Mezze',
+        shares: const {'b1-a': 1, 'b1-o': 2},
+      ),
+      SharedItem(id: 'b1-s2', price: jod('1'), shares: const {'b1-o': 1}),
+    ],
+  );
+
+  test('shared items are saved and loaded in order', () async {
+    await bills.save(withShared(sampleBill()));
+    final loaded = (await bills.getById('b1'))!;
+    expect(loaded.sharedItems.map((i) => i.id), ['b1-s1', 'b1-s2']);
+    final first = loaded.sharedItems.first;
+    expect(first.price, jod('3'));
+    expect(first.description, 'Mezze');
+    expect(first.shares, {'b1-a': 1, 'b1-o': 2});
+    expect(loaded.sharedItems.last.description, isNull);
+  });
+
+  test('re-saving tombstones removed shared items and sharers', () async {
+    await bills.save(withShared(sampleBill()));
+    final original = (await bills.getById('b1'))!;
+    now = DateTime(2026, 11, 28);
+    await bills.save(
+      original.copyWith(
+        sharedItems: [
+          original.sharedItems.first.copyWith(shares: {'b1-a': 1}),
+        ],
+      ),
+    );
+
+    final loaded = (await bills.getById('b1'))!;
+    expect(loaded.sharedItems.single.shares, {'b1-a': 1});
+    final s2 = await (db.select(
+      db.sharedItems,
+    )..where((i) => i.id.equals('b1-s2'))).getSingle();
+    expect(s2.deletedAt, now);
+    final omarShare =
+        await (db.select(db.sharedItemShares)..where(
+              (s) => s.itemId.equals('b1-s1') & s.personId.equals('b1-o'),
+            ))
+            .getSingle();
+    expect(omarShare.deletedAt, now);
+  });
+
+  test('a schema-4 database upgrades and can store shared items', () async {
+    final file = File(
+      '${Directory.systemTemp.createTempSync('fixer').path}/old.sqlite',
+    );
+    // A realistic schema-4 database: no shared item tables, user_version 4.
+    final current = AppDatabase(NativeDatabase(file));
+    await DriftBillRepository(current, clock: () => now).save(sampleBill());
+    await current.customStatement('DROP TABLE shared_item_shares');
+    await current.customStatement('DROP TABLE shared_items');
+    await current.customStatement('PRAGMA user_version = 4');
+    await current.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final repo = DriftBillRepository(upgraded, clock: () => now);
+    final loaded = (await repo.getById('b1'))!;
+    expect(loaded.sharedItems, isEmpty);
+    expect(loaded.people.length, 2);
+    await repo.save(withShared(loaded));
+    expect((await repo.getById('b1'))!.sharedItems.length, 2);
+  });
 
   test('a bill without a creation date gets the save time', () async {
     await bills.save(sampleBill().copyWith(createdAt: () => null));

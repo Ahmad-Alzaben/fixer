@@ -25,6 +25,45 @@ class BillItem {
   );
 }
 
+/// One priced line shared by several people. [shares] maps a person id to
+/// their whole-number parts (all 1 = split equally; 4 and 3 = four sevenths
+/// and three sevenths). Split by `splitSharedItem`.
+class SharedItem {
+  SharedItem({
+    required this.id,
+    required this.price,
+    required Map<String, int> shares,
+    this.description,
+  }) : shares = Map.unmodifiable(shares) {
+    if (price.isNegative) {
+      throw ArgumentError.value(price, 'price', 'must not be negative');
+    }
+    if (shares.isEmpty) {
+      throw ArgumentError.value(shares, 'shares', 'needs at least one person');
+    }
+    if (shares.values.any((parts) => parts < 1)) {
+      throw ArgumentError.value(shares, 'shares', 'parts must be at least 1');
+    }
+  }
+
+  final String id;
+  final String? description;
+  final Money price;
+  final Map<String, int> shares;
+
+  SharedItem copyWith({
+    String? id,
+    Money? price,
+    String? Function()? description,
+    Map<String, int>? shares,
+  }) => SharedItem(
+    id: id ?? this.id,
+    price: price ?? this.price,
+    description: description != null ? description() : this.description,
+    shares: shares ?? this.shares,
+  );
+}
+
 /// Someone sharing the bill. [isMe] marks the app owner for reports.
 /// [phone] and [contactId] are set when the person was picked from contacts.
 class Person {
@@ -97,6 +136,7 @@ class Bill {
     required this.id,
     required this.currency,
     required List<Person> people,
+    List<SharedItem> sharedItems = const [],
     this.title,
     this.createdAt,
     this.splitMode = SplitMode.proportional,
@@ -107,6 +147,7 @@ class Bill {
     Money? deliveryFee,
     Money? discount,
   }) : people = List.unmodifiable(people),
+       sharedItems = List.unmodifiable(sharedItems),
        tagIds = Set.unmodifiable(tagIds),
        serviceFee = serviceFee ?? Money.zero(currency),
        deliveryFee = deliveryFee ?? Money.zero(currency),
@@ -127,6 +168,20 @@ class Bill {
         }
       }
     }
+    final personIds = {for (final p in this.people) p.id};
+    for (final item in this.sharedItems) {
+      if (item.price.currency.code != currency.code) {
+        throw ArgumentError(
+          'Shared item ${item.id} is in ${item.price.currency.code}, '
+          'bill is in ${currency.code}',
+        );
+      }
+      if (!personIds.containsAll(item.shares.keys)) {
+        throw ArgumentError(
+          'Shared item ${item.id} has a person not on the bill',
+        );
+      }
+    }
     if (this.people.where((p) => p.isMe).length > 1) {
       throw ArgumentError('Only one person can be marked as Me');
     }
@@ -136,6 +191,10 @@ class Bill {
   final String? title;
   final Currency currency;
   final List<Person> people;
+
+  /// Items split between several people, in the order they were added.
+  final List<SharedItem> sharedItems;
+
   final Money serviceFee;
   final Money deliveryFee;
   final Money discount;
@@ -161,6 +220,7 @@ class Bill {
     String? id,
     Currency? currency,
     List<Person>? people,
+    List<SharedItem>? sharedItems,
     String? Function()? title,
     DateTime? Function()? createdAt,
     Set<String>? tagIds,
@@ -177,6 +237,7 @@ class Bill {
       id: id ?? this.id,
       currency: newCurrency,
       people: people ?? this.people,
+      sharedItems: sharedItems ?? this.sharedItems,
       title: title != null ? title() : this.title,
       createdAt: createdAt != null ? createdAt() : this.createdAt,
       tagIds: tagIds ?? this.tagIds,
@@ -194,10 +255,12 @@ class Bill {
       serviceFee.isZero &&
       deliveryFee.isZero &&
       discount.isZero &&
-      people.every((p) => p.items.every((i) => i.price.isZero));
+      people.every((p) => p.items.every((i) => i.price.isZero)) &&
+      sharedItems.every((i) => i.price.isZero);
 
   /// Worth keeping in history: someone has at least one priced item.
-  bool get hasItems => people.any((p) => p.items.isNotEmpty);
+  bool get hasItems =>
+      sharedItems.isNotEmpty || people.any((p) => p.items.isNotEmpty);
 
   Person? get me {
     for (final p in people) {

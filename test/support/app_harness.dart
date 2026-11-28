@@ -7,6 +7,8 @@ import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/contacts/contacts_gateway.dart';
 import 'package:fixer/features/messaging/application/message_launcher.dart';
 import 'package:fixer/features/messaging/application/template_repository.dart';
+import 'package:fixer/features/scan/domain/receipt_parser.dart';
+import 'package:fixer/features/scan/receipt_scanner.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
 import 'package:fixer/features/settings/data/prefs_settings_repository.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,20 @@ class FakeMessageLauncher implements MessageLauncher {
   }
 }
 
+class FakeReceiptScanner implements ReceiptScanner {
+  /// What the next scan returns; null = the user cancelled.
+  List<OcrLine>? next;
+  bool fail = false;
+  final sources = <ScanSource>[];
+
+  @override
+  Future<List<OcrLine>?> scan(ScanSource source) async {
+    sources.add(source);
+    if (fail) throw Exception('recogniser failed');
+    return next;
+  }
+}
+
 class Harness {
   Harness();
   final share = FakeShareGateway();
@@ -62,6 +78,7 @@ class Harness {
   Map<String, Object> storedSettings = {};
   final contacts = FakeContactsGateway();
   final launcher = FakeMessageLauncher();
+  final scanner = FakeReceiptScanner();
 }
 
 final testNow = DateTime(2026, 11, 27, 19);
@@ -93,6 +110,7 @@ Future<Harness> pumpApp(
         templateRepositoryProvider.overrideWithValue(h.templates),
         contactsGatewayProvider.overrideWithValue(h.contacts),
         messageLauncherProvider.overrideWithValue(h.launcher),
+        receiptScannerProvider.overrideWithValue(h.scanner),
         autoSaveDelayProvider.overrideWithValue(Duration.zero),
       ],
       child: const FixerApp(),

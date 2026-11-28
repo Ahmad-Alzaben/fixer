@@ -74,14 +74,25 @@ class BillEditor extends Notifier<Bill> {
   /// Start a new bill with the same people, items, fees and tags.
   /// Every id is new so the copy is saved as a separate bill.
   void duplicate(Bill bill) {
+    final newIds = {for (final p in bill.people) p.id: _newId()};
     state = bill.copyWith(
       id: _newId(),
       createdAt: _now,
       people: [
         for (final p in bill.people)
           p.copyWith(
-            id: _newId(),
+            id: newIds[p.id],
             items: [for (final i in p.items) i.copyWith(id: _newId())],
+          ),
+      ],
+      sharedItems: [
+        for (final i in bill.sharedItems)
+          i.copyWith(
+            id: _newId(),
+            shares: {
+              for (final MapEntry(:key, :value) in i.shares.entries)
+                newIds[key]!: value,
+            },
           ),
       ],
     );
@@ -115,6 +126,10 @@ class BillEditor extends Notifier<Bill> {
             ],
           ),
       ],
+      sharedItems: [
+        for (final i in state.sharedItems)
+          i.copyWith(price: Money(i.price.minorUnits, currency)),
+      ],
     );
   }
 
@@ -147,15 +162,46 @@ class BillEditor extends Notifier<Bill> {
   }
 
   /// Removes a person and returns a callback that puts them back in place.
+  /// They leave every shared item; an item nobody shares any more is
+  /// removed. Undo gives them their parts back and restores those items.
   void Function() removePerson(String personId) {
     final index = state.people.indexWhere((p) => p.id == personId);
     if (index < 0) return () {};
     final removed = state.people[index];
-    state = state.copyWith(people: [...state.people]..removeAt(index));
+    final before = state.sharedItems;
+    state = state.copyWith(
+      people: [...state.people]..removeAt(index),
+      sharedItems: [
+        for (final i in before)
+          if (!i.shares.containsKey(personId))
+            i
+          else if (i.shares.length > 1)
+            i.copyWith(shares: {...i.shares}..remove(personId)),
+      ],
+    );
     return () {
       final people = [...state.people];
       people.insert(index.clamp(0, people.length), removed);
-      state = state.copyWith(people: people);
+      final current = {for (final i in state.sharedItems) i.id: i};
+      final restored = <SharedItem>[];
+      for (final original in before) {
+        final now = current.remove(original.id);
+        final parts = original.shares[personId];
+        if (now != null) {
+          restored.add(
+            parts == null
+                ? now
+                : now.copyWith(shares: {...now.shares, personId: parts}),
+          );
+        } else if (parts != null && original.shares.length == 1) {
+          // Removed only because this person left.
+          restored.add(original);
+        }
+      }
+      state = state.copyWith(
+        people: people,
+        sharedItems: [...restored, ...current.values],
+      );
     };
   }
 
@@ -213,6 +259,55 @@ class BillEditor extends Notifier<Bill> {
     _updatePerson(
       personId,
       (p) => p.copyWith(items: p.items.where((i) => i.id != itemId).toList()),
+    );
+  }
+
+  // Shared items ------------------------------------------------------------
+
+  /// Adds an item split between people by [shares] (person id → parts) and
+  /// returns its id.
+  String addSharedItem(
+    Money price,
+    Map<String, int> shares, {
+    String? description,
+  }) {
+    final item = SharedItem(
+      id: _newId(),
+      price: price,
+      shares: shares,
+      description: _cleanDescription(description),
+    );
+    state = state.copyWith(sharedItems: [...state.sharedItems, item]);
+    return item.id;
+  }
+
+  void updateSharedItem(
+    String itemId, {
+    Money? price,
+    String? description,
+    Map<String, int>? shares,
+  }) {
+    state = state.copyWith(
+      sharedItems: [
+        for (final i in state.sharedItems)
+          if (i.id == itemId)
+            i.copyWith(
+              price: price,
+              shares: shares,
+              // null = keep the current description; '' clears it.
+              description: description == null
+                  ? null
+                  : () => _cleanDescription(description),
+            )
+          else
+            i,
+      ],
+    );
+  }
+
+  void removeSharedItem(String itemId) {
+    state = state.copyWith(
+      sharedItems: state.sharedItems.where((i) => i.id != itemId).toList(),
     );
   }
 

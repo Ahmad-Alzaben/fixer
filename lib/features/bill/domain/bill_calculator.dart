@@ -2,6 +2,7 @@ import 'package:fixer/core/money/allocation.dart';
 import 'package:fixer/core/money/money.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/bill/domain/bill_calculation.dart';
+import 'package:fixer/features/bill/domain/shared_item_split.dart';
 import 'package:fixer/features/bill/domain/tax.dart';
 
 /// Computes each person's share of a [Bill].
@@ -28,6 +29,14 @@ class BillCalculator {
       for (final person in bill.people)
         person.items.fold<int>(0, (sum, item) => sum + item.price.minorUnits),
     ];
+    // Shared items: each sharer's part, split per item (largest remainder).
+    final index = {for (final (i, p) in bill.people.indexed) p.id: i};
+    for (final item in bill.sharedItems) {
+      final parts = splitSharedItem(bill, item, allocation: allocation);
+      for (final MapEntry(:key, :value) in parts.entries) {
+        subtotals[index[key]!] += value.minorUnits;
+      }
+    }
     final subtotal = subtotals.fold<int>(0, (a, b) => a + b);
     final service = bill.serviceFee.minorUnits;
     final delivery = bill.deliveryFee.minorUnits;

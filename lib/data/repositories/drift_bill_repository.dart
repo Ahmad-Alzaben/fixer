@@ -19,7 +19,14 @@ class DriftBillRepository implements BillRepository {
     return _db
         .customSelect(
           'SELECT 1',
-          readsFrom: {_db.bills, _db.people, _db.items, _db.billTags},
+          readsFrom: {
+            _db.bills,
+            _db.people,
+            _db.items,
+            _db.sharedItems,
+            _db.sharedItemShares,
+            _db.billTags,
+          },
         )
         .watch()
         .asyncMap((_) => _loadBills());
@@ -75,6 +82,37 @@ class DriftBillRepository implements BillRepository {
                 i.id.isNotIn(itemIds),
           ))
           .write(ItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+      final sharedIds = {for (final i in bill.sharedItems) i.id};
+      await (_db.update(_db.sharedItems)..where(
+            (i) =>
+                i.billId.equals(bill.id) &
+                i.deletedAt.isNull() &
+                i.id.isNotIn(sharedIds),
+          ))
+          .write(
+            SharedItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+          );
+      // A sharer row is kept only if its item still lists that person.
+      final liveShares = {
+        for (final i in bill.sharedItems)
+          for (final personId in i.shares.keys) '${i.id}/$personId',
+      };
+      final oldShares = await (_db.select(
+        _db.sharedItemShares,
+      )..where((s) => s.billId.equals(bill.id) & s.deletedAt.isNull())).get();
+      for (final row in oldShares) {
+        if (liveShares.contains('${row.itemId}/${row.personId}')) continue;
+        await (_db.update(_db.sharedItemShares)..where(
+              (s) =>
+                  s.itemId.equals(row.itemId) & s.personId.equals(row.personId),
+            ))
+            .write(
+              SharedItemSharesCompanion(
+                deletedAt: Value(now),
+                updatedAt: Value(now),
+              ),
+            );
+      }
       await (_db.update(_db.billTags)..where(
             (t) =>
                 t.billId.equals(bill.id) &
@@ -112,6 +150,36 @@ class DriftBillRepository implements BillRepository {
                 position: ii,
                 description: Value(item.description),
                 price: item.price.minorUnits,
+                updatedAt: now,
+                deletedAt: const Value(null),
+              ),
+              mode: InsertMode.insertOrReplace,
+            );
+          }
+        }
+        for (final (si, item) in bill.sharedItems.indexed) {
+          b.insert(
+            _db.sharedItems,
+            SharedItemsCompanion.insert(
+              id: item.id,
+              billId: bill.id,
+              position: si,
+              description: Value(item.description),
+              price: item.price.minorUnits,
+              updatedAt: now,
+              deletedAt: const Value(null),
+            ),
+            mode: InsertMode.insertOrReplace,
+          );
+          for (final MapEntry(key: personId, value: parts)
+              in item.shares.entries) {
+            b.insert(
+              _db.sharedItemShares,
+              SharedItemSharesCompanion.insert(
+                billId: bill.id,
+                itemId: item.id,
+                personId: personId,
+                parts: parts,
                 updatedAt: now,
                 deletedAt: const Value(null),
               ),
@@ -168,6 +236,14 @@ class DriftBillRepository implements BillRepository {
     final tags = await (_db.select(
       _db.billTags,
     )..where((t) => t.billId.isIn(ids) & t.deletedAt.isNull())).get();
+    final shared =
+        await (_db.select(_db.sharedItems)
+              ..where((i) => i.billId.isIn(ids) & i.deletedAt.isNull())
+              ..orderBy([(i) => OrderingTerm.asc(i.position)]))
+            .get();
+    final shares = await (_db.select(
+      _db.sharedItemShares,
+    )..where((s) => s.billId.isIn(ids) & s.deletedAt.isNull())).get();
 
     return [
       for (final row in billRows)
@@ -176,6 +252,8 @@ class DriftBillRepository implements BillRepository {
           people.where((p) => p.billId == row.id),
           items,
           tags.where((t) => t.billId == row.id),
+          shared.where((i) => i.billId == row.id),
+          shares,
         ),
     ];
   }
@@ -185,6 +263,8 @@ class DriftBillRepository implements BillRepository {
     Iterable<PersonRow> people,
     List<ItemRow> items,
     Iterable<BillTagRow> tags,
+    Iterable<SharedItemRow> shared,
+    List<SharedItemShareRow> shares,
   ) {
     final currency = Currency.byCode(row.currency) ?? Currency.defaultCurrency;
     Money money(int minor) => Money(minor, currency);
@@ -203,6 +283,18 @@ class DriftBillRepository implements BillRepository {
       ),
       taxRate: row.taxRate,
       tagIds: {for (final t in tags) t.tagId},
+      sharedItems: [
+        for (final i in shared)
+          SharedItem(
+            id: i.id,
+            description: i.description,
+            price: money(i.price),
+            shares: {
+              for (final s in shares.where((s) => s.itemId == i.id))
+                s.personId: s.parts,
+            },
+          ),
+      ],
       serviceFee: money(row.serviceFee),
       deliveryFee: money(row.deliveryFee),
       discount: money(row.discount),

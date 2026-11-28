@@ -67,6 +67,35 @@ class Items extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// An item split between several people (schema 5). Who shares it, and
+/// how many parts each, is in [SharedItemShares].
+@DataClassName('SharedItemRow')
+class SharedItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get billId => text().references(Bills, #id)();
+  IntColumn get position => integer()();
+  TextColumn get description => text().nullable()();
+  IntColumn get price => integer()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('SharedItemShareRow')
+class SharedItemShares extends Table {
+  TextColumn get billId => text().references(Bills, #id)();
+  TextColumn get itemId => text().references(SharedItems, #id)();
+  TextColumn get personId => text().references(People, #id)();
+  IntColumn get parts => integer()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {itemId, personId};
+}
+
 @DataClassName('TagRow')
 class Tags extends Table {
   TextColumn get id => text()();
@@ -115,7 +144,18 @@ const defaultTags = [
   ('tag-other', 'Other'),
 ];
 
-@DriftDatabase(tables: [Bills, People, Items, Tags, BillTags, MessageTemplates])
+@DriftDatabase(
+  tables: [
+    Bills,
+    People,
+    Items,
+    SharedItems,
+    SharedItemShares,
+    Tags,
+    BillTags,
+    MessageTemplates,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
@@ -124,8 +164,9 @@ class AppDatabase extends _$AppDatabase {
 
   // v1: bills, people, items, tags. v2: message templates.
   // v3: bills.split_mode. v4: bills.tax_mode, bills.tax_rate.
+  // v5: shared_items, shared_item_shares.
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -158,6 +199,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await m.addColumn(bills, bills.taxMode);
         await m.addColumn(bills, bills.taxRate);
+      }
+      if (from < 5) {
+        await m.createTable(sharedItems);
+        await m.createTable(sharedItemShares);
       }
     },
     beforeOpen: (details) async {

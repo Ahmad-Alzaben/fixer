@@ -97,4 +97,38 @@ void main() {
       'Discount: -0.495',
     );
   });
+
+  test("items lists shared items with each person's part and sharer count", () {
+    final b = Bill(
+      id: 'b',
+      currency: Currency.jod,
+      people: [
+        Person(
+          id: 'a',
+          name: 'A',
+          items: [BillItem(id: '1', price: jod('2'), description: 'Tea')],
+        ),
+        Person(id: 'b', name: 'B'),
+        Person(id: 'c', name: 'C'),
+      ],
+      sharedItems: [
+        SharedItem(
+          id: 's1',
+          price: jod('1'),
+          description: 'Mezze',
+          shares: const {'a': 1, 'b': 1, 'c': 1},
+        ),
+        SharedItem(id: 's2', price: jod('0.5'), shares: const {'b': 1}),
+      ],
+    );
+    final c = const BillCalculator().calculate(b);
+    String items(int i) => messageValues(
+      bill: b,
+      calculation: c,
+      person: b.people[i],
+      date: date,
+    )['items']!;
+    expect(items(0), '- Tea: 2.000\n- Mezze (shared by 3): 0.334');
+    expect(items(1), '- Mezze (shared by 3): 0.333\n- Shared item 2: 0.500');
+  });
 }

@@ -4,9 +4,14 @@ import 'package:fixer/features/bill/application/bill_editor.dart';
 import 'package:fixer/features/bill/presentation/widgets/add_person_field.dart';
 import 'package:fixer/features/bill/presentation/widgets/adjustments_card.dart';
 import 'package:fixer/features/bill/presentation/widgets/person_card.dart';
+import 'package:fixer/features/bill/presentation/widgets/shared_items_card.dart';
 import 'package:fixer/features/bill/presentation/widgets/tag_chips.dart';
 import 'package:fixer/features/bill/presentation/widgets/total_bar.dart';
 import 'package:fixer/features/results/presentation/results_panel.dart';
+import 'package:fixer/features/scan/domain/receipt_parser.dart';
+import 'package:fixer/features/scan/receipt_scanner.dart';
+import 'package:fixer/router.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -22,7 +27,7 @@ class SplitScreen extends ConsumerWidget {
         return Scaffold(
           appBar: AppBar(
             title: const Text('FIXER'),
-            actions: const [_CurrencyButton(), _NewBillButton()],
+            actions: const [_ScanButton(), _CurrencyButton(), _NewBillButton()],
           ),
           body: wide
               ? const Row(
@@ -72,6 +77,12 @@ class _Editor extends ConsumerWidget {
           padding: EdgeInsets.only(top: Gap.l),
           child: AddPersonField(),
         ),
+        if (bill.people.isNotEmpty)
+          const Padding(
+            key: ValueKey('shared-items'),
+            padding: EdgeInsets.only(top: Gap.l),
+            child: SharedItemsCard(),
+          ),
         const Padding(
           key: ValueKey('adjustments'),
           padding: EdgeInsets.only(top: Gap.l),
@@ -143,6 +154,69 @@ class _CurrencyButton extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Photograph or pick a receipt, read it on the device, then review it.
+class _ScanButton extends ConsumerWidget {
+  const _ScanButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return IconButton(
+      tooltip: 'Scan receipt',
+      icon: const Icon(Icons.document_scanner_outlined),
+      onPressed: () => _scan(context, ref),
+    );
+  }
+
+  Future<void> _scan(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+
+    final bill = ref.read(billEditorProvider);
+    if (bill.people.isEmpty) {
+      say('Add the people first, then scan the receipt');
+      return;
+    }
+    final source = await showModalBottomSheet<ScanSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(context, ScanSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(context, ScanSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !context.mounted) return;
+
+    final List<OcrLine>? lines;
+    try {
+      lines = await ref.read(receiptScannerProvider).scan(source);
+    } on Exception {
+      say("Couldn't read the photo. Try again.");
+      return;
+    }
+    if (lines == null || !context.mounted) return;
+    final receipt = parseReceipt(lines, bill.currency);
+    if (receipt.lines.isEmpty) {
+      say('No prices found. Try a sharper, straighter photo.');
+      return;
+    }
+    await context.push(Routes.scanReview, extra: receipt);
   }
 }
 

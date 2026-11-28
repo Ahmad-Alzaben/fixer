@@ -5,7 +5,9 @@ import 'package:fixer/core/widgets/fit_amount.dart';
 import 'package:fixer/core/widgets/money_input.dart';
 import 'package:fixer/features/bill/application/bill_editor.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
+import 'package:fixer/features/bill/domain/shared_item_split.dart';
 import 'package:fixer/features/bill/presentation/widgets/edit_item_dialog.dart';
+import 'package:fixer/features/bill/presentation/widgets/shared_item_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,10 +19,17 @@ class PersonCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currency = ref.watch(billEditorProvider.select((b) => b.currency));
-    final subtotal = person.items.fold(
-      Money.zero(currency),
-      (sum, i) => sum + i.price,
+    final bill = ref.watch(billEditorProvider);
+    final currency = bill.currency;
+    // This person's parts of shared items, in the order the items were added.
+    final sharedParts = [
+      for (final (index, item) in bill.sharedItems.indexed)
+        if (item.shares.containsKey(person.id))
+          (item, index + 1, splitSharedItem(bill, item)[person.id]!),
+    ];
+    final subtotal = sharedParts.fold(
+      person.items.fold(Money.zero(currency), (sum, i) => sum + i.price),
+      (sum, part) => sum + part.$3,
     );
     final theme = Theme.of(context);
 
@@ -58,6 +67,8 @@ class PersonCard extends ConsumerWidget {
             ),
             for (final (index, item) in person.items.indexed)
               _ItemRow(person: person, item: item, number: index + 1),
+            for (final (item, number, part) in sharedParts)
+              _SharedPartRow(item: item, number: number, part: part),
             Padding(
               padding: const EdgeInsets.only(top: Gap.s, right: Gap.s),
               child: _PriceEntry(personId: person.id, currency: currency),
@@ -212,6 +223,49 @@ class _ItemRow extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// This person's part of a shared item. Tap to edit the shared item.
+class _SharedPartRow extends ConsumerWidget {
+  const _SharedPartRow({
+    required this.item,
+    required this.number,
+    required this.part,
+  });
+
+  final SharedItem item;
+  final int number;
+  final Money part;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return InkWell(
+      onTap: () => showSharedItemDialog(context, ref, item: item),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.only(right: Gap.m),
+          child: Row(
+            children: [
+              Icon(Icons.group_outlined, size: 16, color: muted),
+              const SizedBox(width: Gap.xs),
+              Expanded(
+                child: Text(
+                  '${item.description ?? 'Shared item $number'}'
+                  ' (shared by ${item.shares.length})',
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                ),
+              ),
+              FitAmount(part.toDecimalString(), style: theme.textTheme.amount),
+            ],
           ),
         ),
       ),

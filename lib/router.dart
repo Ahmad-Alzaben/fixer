@@ -6,6 +6,8 @@ import 'package:fixer/features/messaging/presentation/template_editor_screen.dar
 import 'package:fixer/features/messaging/presentation/templates_screen.dart';
 import 'package:fixer/features/reports/presentation/reports_screen.dart';
 import 'package:fixer/features/results/presentation/results_screen.dart';
+import 'package:fixer/features/scan/domain/receipt_parser.dart';
+import 'package:fixer/features/scan/presentation/scan_review_screen.dart';
 import 'package:fixer/features/settings/presentation/settings_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,6 +15,7 @@ import 'package:go_router/go_router.dart';
 abstract final class Routes {
   static const split = '/split';
   static const results = '/split/results';
+  static const scanReview = '/split/scan';
   static const history = '/history';
   static const reports = '/reports';
   static const settings = '/settings';
@@ -36,6 +39,14 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'results',
                     builder: (_, _) => const ResultsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'scan',
+                    builder: (_, state) => ScanReviewScreen(
+                      receipt:
+                          state.extra as ScannedReceipt? ??
+                          const ScannedReceipt(lines: []),
+                    ),
                   ),
                 ],
               ),

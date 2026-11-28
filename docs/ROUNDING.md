@@ -10,7 +10,9 @@ Implemented in `lib/core/money/allocation.dart` and `lib/features/bill/domain/bi
 Each bill has a switch in **Fees & discount**: **Equally** (default for new bills) or **By order** (proportional). Bills saved before v1.0.3 load as By order, which is how they were calculated.
 
 ## Steps for one bill
-1. **Subtotals**: each person's subtotal is the sum of their item prices. The bill subtotal is the sum of those.
+1. **Subtotals**: each person's subtotal is the sum of their item prices plus their parts of **shared items**. The bill subtotal is the sum of those.
+   - A shared item lists who shares it and each person's whole-number parts (all 1 = equal). Its price is allocated by parts with the largest-remainder method below, separately for each item, ties to the person listed first on the bill. So every shared item's parts add up exactly to its price, and fees, discount and tax (steps 2–6) work on the subtotals as before, in both split modes.
+   - Example: 1.000 shared by A, B, C → 0.334 / 0.333 / 0.333. 1.750 (7 pastries) with parts 4 : 3 → 1.000 / 0.750.
 2. **Discount cap**: applied discount = min(discount, subtotal + service + delivery). If it was capped, warning `discountExceedsTotal`. The total is never below 0.
 3. **Service fee** and 4. **Delivery fee**:
    - *Equally*: split into equal parts between everyone on the bill (also people with no items).
