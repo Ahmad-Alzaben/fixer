@@ -67,4 +67,22 @@ void main() {
       throwsArgumentError,
     );
   });
+
+  test('a scanned discount and delivery fee replace the bill ones', () {
+    final a = editor.addPerson('A');
+    editor.setDiscount(jod('1'));
+    addScannedLines(
+      editor,
+      [
+        AssignedLine(price: jod('7.1'), people: {a}),
+      ],
+      serviceFee: jod('0.7'),
+      deliveryFee: jod('0.5'),
+      discount: jod('2.13'),
+    );
+    final bill = container.read(billEditorProvider);
+    expect(bill.discount, jod('2.13'));
+    expect(bill.deliveryFee, jod('0.5'));
+    expect(container.read(billCalculationProvider).total, jod('6.17'));
+  });
 }

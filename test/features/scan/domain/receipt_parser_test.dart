@@ -298,4 +298,132 @@ void main() {
       '5.000',
     ]);
   });
+
+  group('delivery app screenshot (recorded ML Kit output)', () {
+    // A food delivery order: each item shows its price with the crossed-out
+    // original price below it (misread as 6.09 and 4.95), then a merchant
+    // promotion already included in those prices, a service fee, a promo
+    // code, free delivery, a basket total of the original prices and the
+    // total. Includes the phone's status bar. Promo code replaced.
+    // (left, top, right, bottom, slope, text)
+    const recorded = [
+      (40, 32, 121, 51, 0.000, '5:52 H'),
+      (160, 247, 405, 271, 0.000, 'Alfredo Calzone'),
+      (162, 401, 414, 436, -0.016, 'Eggs with Yellow'),
+      (160, 453, 275, 479, 0.018, 'Cheese'),
+      (160, 562, 314, 598, 0.033, 'Plain Eggs'),
+      (160, 605, 239, 629, 0.013, 'Salami'),
+      (161, 773, 275, 800, 0.027, 'Cheese'),
+      (35, 986, 385, 1023, 0.000, 'Payment summary'),
+      (33, 1069, 327, 1103, 0.010, 'Merchant promotion'),
+      (33, 1509, 103, 1536, -0.029, 'Total'),
+      (44, 1134, 198, 1165, 0.000, 'Service fee'),
+      (34, 1201, 370, 1225, 0.000, 'Promocode: CODE1234'),
+      (34, 1299, 270, 1331, 0.000, 'Delivery fee +'),
+      (162, 726, 686, 751, 0.000, 'Fluka Muhammara with JOD 1.00'),
+      (32, 1345, 413, 1371, 0.000, 'Always free with Careem Plus'),
+      (34, 1438, 205, 1461, 0.000, 'Basket total'),
+      (423, 27, 676, 54, 0.016, 'O8.00l 52%'),
+      (447, 44, 475, 54, 0.000, 'KB/S'),
+      (545, 243, 683, 272, -0.022, 'JOD 3.00'),
+      (570, 284, 683, 310, -0.018, 'JOD-6.09'),
+      (554, 402, 684, 433, -0.023, 'JOD 1.65'),
+      (579, 442, 687, 472, -0.019, 'JOD 3.30'),
+      (553, 567, 686, 591, 0.000, 'JOD 1.45'),
+      (580, 602, 683, 632, -0.019, 'JOD 2.80'),
+      (589, 762, 688, 791, -0.020, 'JOD 4.95'),
+      (537, 1073, 687, 1097, 0.000, '- JOD 6.95'),
+      (558, 1134, 684, 1162, -0.016, 'JOD 0.70'),
+      (544, 1198, 685, 1225, -0.014, '- JOD 2.13'),
+      (618, 1302, 684, 1328, -0.015, 'FREE'),
+      (576, 1332, 685, 1361, -0.018, 'JOD 2.00'),
+      (545, 1437, 686, 1461, 0.000, 'JOD 14.05'),
+      (517, 1510, 687, 1539, 0.000, 'JOD 5.67'),
+    ];
+    final r = parseReceipt([
+      for (final (l, t, rt, b, s, text) in recorded)
+        OcrLine(
+          text: text,
+          left: l.toDouble(),
+          top: t.toDouble(),
+          right: rt.toDouble(),
+          bottom: b.toDouble(),
+          slope: s,
+        ),
+    ], Currency.jod);
+
+    test('items at their real prices; crossed-out prices dropped', () {
+      expect(summary(r), [
+        ('Alfredo Calzone', 1, '3.000'),
+        ('Eggs with Yellow Cheese', 1, '1.650'),
+        ('Plain Eggs Salami', 1, '1.450'),
+        ('Fluka Muhammara with Cheese', 1, '1.000'),
+      ]);
+    });
+
+    test('service fee, the promo code discount, free delivery, total', () {
+      expect(r.serviceFee, jod('0.7'));
+      // The merchant promotion (6.95) is already in the item prices:
+      // 7.10 + 0.70 - 2.13 = 5.67, the total.
+      expect(r.discount, jod('2.13'));
+      expect(r.deliveryFee, isNull);
+      expect(r.total, jod('5.67'));
+      expect(r.subtotal, isNull);
+    });
+  });
+
+  test('discounts that do not add up to the total are all kept', () {
+    final r = parseReceipt(
+      rows([
+        ['Burger', 'JOD 5.000'],
+        ['Fries', 'JOD 2.000'],
+        ['Discount', '- JOD 1.000'],
+        ['Coupon', '- JOD 0.500'],
+      ]),
+      Currency.jod,
+    );
+    expect(r.lines.length, 2);
+    expect(r.discount, jod('1.5'));
+  });
+
+  test('a paid delivery fee is read', () {
+    final r = parseReceipt(
+      rows([
+        ['Burger', 'JOD 5.000'],
+        ['Fries', 'JOD 2.000'],
+        ['Delivery fee', 'JOD 1.000'],
+        ['Total', 'JOD 8.000'],
+      ]),
+      Currency.jod,
+    );
+    expect(r.deliveryFee, jod('1'));
+    expect(r.total, jod('8'));
+  });
+
+  test('a dearer named item on the next row is a new item, not a crossed-out '
+      'price, when the rows are not close together', () {
+    final r = parseReceipt(
+      rows([
+        ['Tea', 'JOD 1.000'],
+        [],
+        ['Burger', 'JOD 5.000'],
+      ]),
+      Currency.jod,
+    );
+    expect(r.lines.map((l) => l.description), ['Tea', 'Burger']);
+  });
+
+  test('evenly spaced named items with rising prices all stay items', () {
+    final r = parseReceipt(
+      rows([
+        ['Tea', 'JOD 1.000'],
+        ['Burger', 'JOD 5.000'],
+        ['Cake', 'JOD 2.000'],
+        ['Total', 'JOD 8.000'],
+      ]),
+      Currency.jod,
+    );
+    expect(r.lines.map((l) => l.description), ['Tea', 'Burger', 'Cake']);
+    expect(r.total, jod('8'));
+  });
 }

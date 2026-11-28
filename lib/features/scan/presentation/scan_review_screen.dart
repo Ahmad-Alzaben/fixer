@@ -51,6 +51,8 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       ),
   ];
   late bool _useServiceFee = widget.receipt.serviceFee != null;
+  late bool _useDeliveryFee = widget.receipt.deliveryFee != null;
+  late bool _useDiscount = widget.receipt.discount != null;
 
   @override
   void dispose() {
@@ -96,13 +98,15 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       setState(() {});
       return;
     }
-    final fee = widget.receipt.serviceFee;
+    Money? use(bool on, Money? value) =>
+        on && value != null ? Money(value.minorUnits, bill.currency) : null;
+    final receipt = widget.receipt;
     addScannedLines(
       ref.read(billEditorProvider.notifier),
       assigned,
-      serviceFee: _useServiceFee && fee != null
-          ? Money(fee.minorUnits, bill.currency)
-          : null,
+      serviceFee: use(_useServiceFee, receipt.serviceFee),
+      deliveryFee: use(_useDeliveryFee, receipt.deliveryFee),
+      discount: use(_useDiscount, receipt.discount),
     );
     final messenger = ScaffoldMessenger.of(context);
     Navigator.of(context).pop();
@@ -125,10 +129,17 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       (s, l) => s + (_parse(l, bill)?.minorUnits ?? 0),
     );
     final receipt = widget.receipt;
-    final (compareLabel, compareTo) = receipt.subtotal != null
-        ? ('Receipt subtotal', receipt.subtotal)
-        : ('Receipt total', receipt.total);
-    final matches = compareTo == null || compareTo.minorUnits == sum;
+    int used(bool on, Money? value) => on ? value?.minorUnits ?? 0 : 0;
+    // Lines + the fees and discount being used, to check against the total.
+    final adjusted =
+        sum +
+        used(_useServiceFee, receipt.serviceFee) +
+        used(_useDeliveryFee, receipt.deliveryFee) -
+        used(_useDiscount, receipt.discount);
+    final (compareLabel, compareTo, compareWith) = receipt.subtotal != null
+        ? ('Receipt subtotal', receipt.subtotal, sum)
+        : ('Receipt total', receipt.total, adjusted);
+    final matches = compareTo == null || compareTo.minorUnits == compareWith;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Check receipt')),
@@ -167,6 +178,26 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
               onPressed: () => setState(() => _lines.add(_Line(_nextKey++))),
             ),
           ),
+          if (receipt.deliveryFee != null)
+            _AmountCheckbox(
+              key: const ValueKey('scan-delivery-fee'),
+              value: _useDeliveryFee,
+              onChanged: (v) => setState(() => _useDeliveryFee = v),
+              title:
+                  'Use the delivery fee '
+                  '${receipt.deliveryFee!.toDecimalString()} ${bill.currency.code}',
+              subtitle: "Replaces the bill's delivery fee",
+            ),
+          if (receipt.discount != null)
+            _AmountCheckbox(
+              key: const ValueKey('scan-discount'),
+              value: _useDiscount,
+              onChanged: (v) => setState(() => _useDiscount = v),
+              title:
+                  'Use the discount '
+                  '${receipt.discount!.toDecimalString()} ${bill.currency.code}',
+              subtitle: "Replaces the bill's discount",
+            ),
           if (receipt.serviceFee != null)
             CheckboxListTile(
               key: const ValueKey('scan-service-fee'),
@@ -198,6 +229,12 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
                         key: const ValueKey('scan-sum'),
                         style: theme.textTheme.titleSmall,
                       ),
+                      if (receipt.subtotal == null && adjusted != sum)
+                        Text(
+                          'With fees & discount: '
+                          '${Money(adjusted, bill.currency)}',
+                          style: theme.textTheme.bodySmall,
+                        ),
                       if (compareTo != null)
                         Text(
                           '$compareLabel: ${Money(compareTo.minorUnits, bill.currency)}'
@@ -223,6 +260,30 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       ),
     );
   }
+}
+
+class _AmountCheckbox extends StatelessWidget {
+  const _AmountCheckbox({
+    required this.value,
+    required this.onChanged,
+    required this.title,
+    required this.subtitle,
+    super.key,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    value: value,
+    onChanged: (v) => onChanged(v ?? false),
+    title: Text(title),
+    subtitle: Text(subtitle),
+  );
 }
 
 class _LineCard extends StatelessWidget {

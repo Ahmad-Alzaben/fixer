@@ -40,35 +40,57 @@ class ScannedReceipt {
     required this.lines,
     this.subtotal,
     this.serviceFee,
+    this.deliveryFee,
+    this.discount,
     this.total,
   });
 
   final List<ScannedLine> lines;
   final Money? subtotal;
   final Money? serviceFee;
+
+  /// Null when there is none or it is free.
+  final Money? deliveryFee;
+
+  /// The discounts still to take off the item prices (a promotion already
+  /// included in them is left out when the total shows it).
+  final Money? discount;
   final Money? total;
 }
 
-/// Reads item lines, the service fee and the totals from recognised text.
+/// Reads item lines, fees, discounts and the totals from recognised text.
 ///
 /// Lines are grouped into rows by position (corrected for tilt). Before
-/// the first summary row (Subtotal, Total, Service, VAT, Visa, ...) every
-/// row with an amount is an item: its line total is the amount that equals
-/// quantity × unit price when the row shows both, otherwise the largest.
-/// Summary labels are only recognised in Latin script. Without one, the
-/// last priced row that equals the sum of all rows above it (and sits near
-/// the end) is taken as the total, and rows after it (paid, change) are
-/// dropped.
+/// the first summary row (Subtotal, Total, Service, Delivery, Discount,
+/// VAT, Visa, ...) every row with an amount is an item: its line total is
+/// the amount that equals quantity × unit price when the row shows both,
+/// otherwise the largest.
+///
+/// - A crossed-out original price (delivery apps print it just below the
+///   real price, often with the rest of the item's name) is dropped and
+///   its text added to the item's name.
+/// - Summary labels are only recognised in Latin script. Without one, the
+///   last priced row that equals the sum of all rows above it (and sits
+///   near the end) is taken as the total, and rows after it are dropped.
+/// - When the total is known, only the discounts that make items + fees −
+///   discounts equal it are kept (a promotion already in the prices is
+///   listed too on some receipts).
+///
 /// The result is a starting point the user reviews, not a final answer.
 ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
   var items = <ScannedLine>[];
-  Money? subtotal, serviceFee, total;
+  Money? subtotal, serviceFee, deliveryFee, total;
+  final discounts = <int>[];
+  var deliveryFree = false;
   _Field? pending;
   var inItems = true;
   int itemSum() => items.fold(0, (s, l) => s + l.total.minorUnits);
 
-  // Priced rows of the item part, and whether each showed a quantity.
-  final priced = <(ScannedLine, bool)>[];
+  final (rows, lineHeight) = _rows(lines);
+
+  // Priced rows of the item part: the line, whether the row showed a
+  // quantity, and its vertical position.
+  final priced = <(ScannedLine, bool, double)>[];
   void endItems() {
     if (!inItems) return;
     inItems = false;
@@ -79,7 +101,7 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
     var sum = 0;
     var totalAt = -1;
     for (var k = 0; k < priced.length; k++) {
-      final (line, hasQuantity) = priced[k];
+      final (line, hasQuantity, _) = priced[k];
       if (k >= 2 &&
           !hasQuantity &&
           line.total.minorUnits == sum &&
@@ -89,7 +111,7 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       sum += line.total.minorUnits;
     }
     items = [
-      for (final (i, (line, _)) in priced.indexed)
+      for (final (i, (line, _, _)) in priced.indexed)
         if (totalAt < 0 || i < totalAt) line,
     ];
     if (totalAt >= 0) total ??= priced[totalAt].$1.total;
@@ -101,12 +123,16 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
         subtotal ??= value;
       case _Field.service:
         serviceFee ??= value;
+      case _Field.delivery:
+        deliveryFee ??= value;
+      case _Field.discount:
+        discounts.add(value.minorUnits);
       case _Field.total:
         total ??= value;
     }
   }
 
-  for (final row in _rows(lines)) {
+  for (final (index, (row, level)) in rows.indexed) {
     final tokens = _Token.split(row, currency);
     // A row of bare numbers like "1000 1000" has lost its decimal points.
     if (tokens.every((t) => t.amount == null) &&
@@ -136,9 +162,16 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
         }
         continue;
       }
+      if (label == _Label.delivery && _free.hasMatch(row.toLowerCase())) {
+        // "Delivery fee FREE" (a crossed-out fee may follow).
+        deliveryFree = true;
+        continue;
+      }
       final field = switch (label) {
         _Label.subtotal => _Field.subtotal,
         _Label.service => _Field.service,
+        _Label.delivery => _Field.delivery,
+        _Label.discount => _Field.discount,
         _ => _Field.total,
       };
       if (largest != null) {
@@ -157,36 +190,100 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
     }
     if (!inItems) continue;
 
-    priced.add((
-      _item(tokens, amounts, largest, currency),
-      tokens.any((t) => t.integer != null),
-    ));
+    final line = _item(tokens, amounts, largest, currency);
+    final hasQuantity = tokens.any((t) => t.integer != null);
+    if (priced.isNotEmpty) {
+      final (previous, previousHasQuantity, previousLevel) = priced.last;
+      // Delivery apps print the crossed-out original price right under the
+      // real one: higher, close below a named item, no quantities, and
+      // followed by a gap before the next item (each item is a block).
+      // Evenly spaced rows are separate items, whatever their prices.
+      final gapAbove = level - previousLevel;
+      final gapBelow = index + 1 < rows.length
+          ? rows[index + 1].$2 - level
+          : double.infinity;
+      final crossedOut =
+          previous.description != null &&
+          !previousHasQuantity &&
+          !hasQuantity &&
+          largest.minorUnits > previous.total.minorUnits &&
+          gapAbove <= 2 * lineHeight &&
+          gapBelow >= 2 * gapAbove;
+      if (crossedOut) {
+        final more = line.description;
+        priced.last = (
+          more == null
+              ? previous
+              : ScannedLine(
+                  total: previous.total,
+                  quantity: previous.quantity,
+                  description: '${previous.description} $more',
+                ),
+          previousHasQuantity,
+          level,
+        );
+        continue;
+      }
+    }
+    priced.add((line, hasQuantity, level));
   }
   endItems();
 
+  final fees =
+      (serviceFee?.minorUnits ?? 0) +
+      (deliveryFree ? 0 : deliveryFee?.minorUnits ?? 0);
+  final discount = _discountToApply(
+    discounts,
+    total == null ? null : total!.minorUnits - itemSum() - fees,
+  );
   return ScannedReceipt(
     lines: items,
     subtotal: subtotal,
     serviceFee: serviceFee,
+    deliveryFee: deliveryFree ? null : deliveryFee,
+    discount: discount == 0 ? null : Money(discount, currency),
     total: total,
   );
 }
 
-enum _Field { subtotal, service, total }
+/// The discounts to apply. When the receipt's total is known, [expected] is
+/// the discount it implies (items + fees − total, negated); the subset of
+/// [discounts] adding up to it is used. Otherwise all of them.
+int _discountToApply(List<int> discounts, int? expected) {
+  final all = discounts.fold(0, (a, b) => a + b);
+  if (expected == null || discounts.length > 10) return all;
+  final want = -expected;
+  for (var mask = 0; mask < 1 << discounts.length; mask++) {
+    var sum = 0;
+    for (var i = 0; i < discounts.length; i++) {
+      if (mask & (1 << i) != 0) sum += discounts[i];
+    }
+    if (sum == want) return sum;
+  }
+  return all;
+}
 
-enum _Label { subtotal, service, total, other }
+enum _Field { subtotal, service, delivery, discount, total }
+
+enum _Label { subtotal, service, delivery, discount, total, other }
 
 final _subtotal = RegExp(r'sub\s*-?\s*total');
+// Totals that are not the amount to pay (before discounts).
+final _otherTotal = RegExp(r'(basket|items?)\s*total');
 final _total = RegExp(r'\btotal\b');
 final _service = RegExp(r'\bservice\b');
-final _other = RegExp(
-  r'\b(vat|tax|discount|visa|cash|paid|change|card|balance|tip)\b',
-);
+final _delivery = RegExp(r'\bdelivery\b');
+final _discount = RegExp(r'\b(discount|promo\w*|coupon|voucher)\b');
+final _free = RegExp(r'\bfree\b');
+final _other = RegExp(r'\b(vat|tax|visa|cash|paid|change|card|balance|tip)\b');
 
 _Label? _label(String row) {
   final text = row.toLowerCase();
   if (_subtotal.hasMatch(text)) return _Label.subtotal;
   if (_service.hasMatch(text)) return _Label.service;
+  if (_delivery.hasMatch(text)) return _Label.delivery;
+  if (_discount.hasMatch(text)) return _Label.discount;
+  if (_otherTotal.hasMatch(text)) return _Label.other;
   if (_other.hasMatch(text)) return _Label.other;
   if (_total.hasMatch(text)) return _Label.total;
   return null;
@@ -274,35 +371,41 @@ ScannedLine _item(
 int _pow10(int n) => n == 0 ? 1 : 10 * _pow10(n - 1);
 
 /// Groups lines into rows: lines whose tilt-corrected centres are within
-/// half a line height of each other, read left to right.
-List<String> _rows(List<OcrLine> lines) {
-  if (lines.isEmpty) return const [];
+/// half a line height of each other, read left to right. Returns each row's
+/// text and vertical position, and the median line height.
+(List<(String, double)>, double) _rows(List<OcrLine> lines) {
+  if (lines.isEmpty) return (const [], 0);
   final slopes = [for (final l in lines) l.slope]..sort();
   final slope = slopes[slopes.length ~/ 2];
   final heights = [for (final l in lines) l.height]..sort();
-  final tolerance = heights[heights.length ~/ 2] / 2;
+  final lineHeight = heights[heights.length ~/ 2];
   double level(OcrLine l) => l.centerY - slope * l.centerX;
+  double mean(List<OcrLine> row) =>
+      row.fold<double>(0, (s, l) => s + level(l)) / row.length;
 
   final sorted = [...lines]..sort((a, b) => level(a).compareTo(level(b)));
   final rows = <List<OcrLine>>[];
   for (final line in sorted) {
     final current = rows.isEmpty ? null : rows.last;
-    if (current != null) {
-      final mean =
-          current.fold<double>(0, (s, l) => s + level(l)) / current.length;
-      if ((level(line) - mean).abs() <= tolerance) {
-        current.add(line);
-        continue;
-      }
+    if (current != null &&
+        (level(line) - mean(current)).abs() <= lineHeight / 2) {
+      current.add(line);
+      continue;
     }
     rows.add([line]);
   }
-  return [
-    for (final row in rows)
-      ([
-        ...row,
-      ]..sort((a, b) => a.left.compareTo(b.left))).map((l) => l.text).join(' '),
-  ];
+  return (
+    [
+      for (final row in rows)
+        (
+          ([...row]..sort((a, b) => a.left.compareTo(b.left)))
+              .map((l) => l.text)
+              .join(' '),
+          mean(row),
+        ),
+    ],
+    lineHeight,
+  );
 }
 
 class _Token {
@@ -314,8 +417,8 @@ class _Token {
   final bool isCurrency;
 
   static final _edges = RegExp(r'^[\s:;,*()=]+|[\s:;,*()=]+$');
-  // Thermal prints often lose a stroke: 1.00C, 1.0O0, l.250.
-  static final _amount = RegExp(r'^([\dOoIl]{0,6}\d)[.,]([\dOoCcDIl|]{2,3})$');
+  // Thermal prints often lose a stroke in the decimals: 1.00C, 1.0O0.
+  static final _amount = RegExp(r'^(\d{1,7})[.,]([\dOoCcDIl|]{2,3})$');
   // ... or the decimal point itself, with a misread digit: 500C, L000.
   static final _noPoint = RegExp(r'^[\dOoCcDIlL|]+$');
   static final _integer = RegExp(r'^\d{1,6}$');
@@ -334,7 +437,7 @@ class _Token {
     var text = raw.replaceAll(_edges, '');
     // A currency stuck to the amount: JOD6.018, $0.50.
     final prefix = RegExp(r'^(jod|jd|usd|\$)', caseSensitive: false);
-    final bare = text.replaceFirst(prefix, '');
+    final bare = text.replaceFirst(prefix, '').replaceFirst(RegExp('^-'), '');
     final isCurrency = _currencyWords.contains(text.toLowerCase());
     final match = _amount.firstMatch(bare);
     Money? amount;

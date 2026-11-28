@@ -172,4 +172,48 @@ void main() {
     await scan(tester);
     expect(find.text('Check receipt'), findsNothing);
   });
+
+  testWidgets('delivery app order: discount offered, total checked after '
+      'fees and discount', (tester) async {
+    final h = await pumpApp(tester);
+    h.scanner.next = receiptRows([
+      ['Calzone', 'JOD 3.00'],
+      [],
+      ['Eggs', 'JOD 4.10'],
+      [],
+      ['Service fee', 'JOD 0.70'],
+      ['Promocode: X', '- JOD 2.13'],
+      ['Delivery fee', 'FREE'],
+      ['Total', 'JOD 5.67'],
+    ]);
+    await addPerson(tester, 'A');
+    await scan(tester);
+
+    expect(find.text('Lines: 7.100 JOD'), findsOneWidget);
+    expect(find.text('With fees & discount: 5.670 JOD'), findsOneWidget);
+    expect(find.text('Receipt total: 5.670 JOD'), findsOneWidget);
+    expect(find.byKey(const ValueKey('scan-delivery-fee')), findsNothing);
+
+    // Leaving the discount out no longer matches the receipt.
+    await tapKey(tester, 'scan-discount');
+    expect(
+      find.text('Receipt total: 5.670 JOD (check the lines)'),
+      findsOneWidget,
+    );
+    await tapKey(tester, 'scan-discount');
+
+    await tapKey(tester, 'scan-everyone-0');
+    await tapKey(tester, 'scan-everyone-1');
+    await tester.tap(find.text('Add to bill'));
+    await tester.pumpAndSettle();
+
+    final bill = containerOf(tester).read(billEditorProvider);
+    expect(bill.serviceFee.toDecimalString(), '0.700');
+    expect(bill.discount.toDecimalString(), '2.130');
+    expect(bill.deliveryFee.isZero, isTrue);
+    expect(
+      containerOf(tester).read(billCalculationProvider).total.toDecimalString(),
+      '5.670',
+    );
+  });
 }

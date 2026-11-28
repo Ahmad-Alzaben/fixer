@@ -17,11 +17,13 @@ class AssignedLine {
 /// Adds reviewed receipt lines to the bill: a line for one person becomes
 /// their item, a line for several becomes a shared item split equally
 /// (parts can be changed afterwards on the shared item). A recognised
-/// [serviceFee] replaces the bill's service fee.
+/// [serviceFee], [deliveryFee] or [discount] replaces the bill's.
 void addScannedLines(
   BillEditor editor,
   List<AssignedLine> lines, {
   Money? serviceFee,
+  Money? deliveryFee,
+  Money? discount,
 }) {
   for (final line in lines) {
     if (line.people.length == 1) {
@@ -37,4 +39,6 @@ void addScannedLines(
     }
   }
   if (serviceFee != null) editor.setServiceFee(serviceFee);
+  if (deliveryFee != null) editor.setDeliveryFee(deliveryFee);
+  if (discount != null) editor.setDiscount(discount);
 }
