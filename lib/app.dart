@@ -1,4 +1,5 @@
 import 'package:fixer/core/theme/app_theme.dart';
+import 'package:fixer/core/widgets/keyboard_dismiss.dart';
 import 'package:fixer/core/widgets/stale_inset_guard.dart';
 import 'package:fixer/features/bill/application/auto_save.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
@@ -47,7 +48,8 @@ class _FixerAppState extends ConsumerState<FixerApp>
       theme: AppThemeFactory.build(accent),
       themeMode: ThemeMode.dark,
       routerConfig: ref.watch(routerProvider),
-      builder: (context, child) => StaleInsetGuard(child: child!),
+      builder: (context, child) =>
+          StaleInsetGuard(child: KeyboardDismiss(child: child!)),
     );
   }
 }

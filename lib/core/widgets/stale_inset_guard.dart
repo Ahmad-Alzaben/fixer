@@ -1,5 +1,13 @@
 import 'package:flutter/widgets.dart';
 
+/// Whether a text field has keyboard focus (only then can a keyboard be open).
+bool isTextFieldFocused() {
+  final context = FocusManager.instance.primaryFocus?.context;
+  if (context == null) return false;
+  return context.widget is EditableText ||
+      context.findAncestorWidgetOfExactType<EditableText>() != null;
+}
+
 /// Ignores keyboard space reported by the system while no text field has
 /// focus.
 ///
@@ -34,17 +42,12 @@ class _StaleInsetGuardState extends State<StaleInsetGuard> {
     if (mounted) setState(() {});
   }
 
-  static bool get _textFieldFocused {
-    final context = FocusManager.instance.primaryFocus?.context;
-    if (context == null) return false;
-    return context.widget is EditableText ||
-        context.findAncestorWidgetOfExactType<EditableText>() != null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    if (media.viewInsets.bottom == 0 || _textFieldFocused) return widget.child;
+    if (media.viewInsets.bottom == 0 || isTextFieldFocused()) {
+      return widget.child;
+    }
     return MediaQuery(
       data: media.copyWith(viewInsets: media.viewInsets.copyWith(bottom: 0)),
       child: widget.child,
