@@ -64,7 +64,8 @@ class ScannedReceipt {
 /// the first summary row (Subtotal, Total, Service, Delivery, Discount,
 /// VAT, Visa, ...) every row with an amount is an item: its line total is
 /// the amount that equals quantity × unit price when the row shows both,
-/// otherwise the largest.
+/// otherwise the largest. A row of just a count and one amount is read as
+/// count + line total, unless the receipt's total says it is a unit price.
 ///
 /// - A crossed-out original price (delivery apps print it just below the
 ///   real price, often with the rest of the item's name) is dropped and
@@ -89,8 +90,11 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
   final (rows, lineHeight) = _rows(lines);
 
   // Priced rows of the item part: the line, whether the row showed a
-  // quantity, and its vertical position.
-  final priced = <(ScannedLine, bool, double)>[];
+  // quantity, its vertical position, and its total if its one amount is a
+  // unit price (see [_item]).
+  final priced = <(ScannedLine, bool, double, Money?)>[];
+  // The unit-price totals of the kept items, until the totals decide.
+  var asUnitPrices = <Money?>[];
   void endItems() {
     if (!inItems) return;
     inItems = false;
@@ -98,22 +102,44 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
     // count) follow it. An earlier coincidence (1 + 1 = 2, then a 2.000
     // line) must not cut the list short.
     const maxAfterTotal = 5;
-    var sum = 0;
-    var totalAt = -1;
-    for (var k = 0; k < priced.length; k++) {
-      final (line, hasQuantity, _) = priced[k];
-      if (k >= 2 &&
-          !hasQuantity &&
-          line.total.minorUnits == sum &&
-          priced.length - k - 1 <= maxAfterTotal) {
-        totalAt = k;
+    int totalRow(bool unitPrices) {
+      var sum = 0;
+      var totalAt = -1;
+      for (var k = 0; k < priced.length; k++) {
+        final (line, hasQuantity, _, asUnit) = priced[k];
+        if (k >= 2 &&
+            !hasQuantity &&
+            line.total.minorUnits == sum &&
+            priced.length - k - 1 <= maxAfterTotal) {
+          totalAt = k;
+        }
+        sum += ((unitPrices ? asUnit : null) ?? line.total).minorUnits;
       }
-      sum += line.total.minorUnits;
+      return totalAt;
     }
-    items = [
-      for (final (i, (line, _, _)) in priced.indexed)
-        if (totalAt < 0 || i < totalAt) line,
+
+    var totalAt = totalRow(false);
+    var unitPrices = false;
+    if (totalAt < 0 && priced.any((p) => p.$4 != null)) {
+      totalAt = totalRow(true);
+      unitPrices = totalAt >= 0;
+    }
+    final kept = [
+      for (final (i, p) in priced.indexed)
+        if (totalAt < 0 || i < totalAt) p,
     ];
+    items = [
+      for (final (line, _, _, asUnit) in kept)
+        unitPrices && asUnit != null
+            ? ScannedLine(
+                total: asUnit,
+                quantity: line.quantity,
+                description: line.description,
+              )
+            : line,
+    ];
+    // Decided by the sum row; otherwise by the labelled totals at the end.
+    asUnitPrices = totalAt >= 0 ? [] : [for (final p in kept) p.$4];
     if (totalAt >= 0) total ??= priced[totalAt].$1.total;
   }
 
@@ -190,10 +216,11 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
     }
     if (!inItems) continue;
 
-    final line = _item(tokens, amounts, largest, currency);
+    final (line, asUnitPrice) = _item(tokens, amounts, largest, currency);
     final hasQuantity = tokens.any((t) => t.integer != null);
     if (priced.isNotEmpty) {
-      final (previous, previousHasQuantity, previousLevel) = priced.last;
+      final (previous, previousHasQuantity, previousLevel, previousAsUnit) =
+          priced.last;
       // Delivery apps print the crossed-out original price right under the
       // real one: higher, close below a named item, no quantities, and
       // followed by a gap before the next item (each item is a block).
@@ -221,17 +248,38 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
                 ),
           previousHasQuantity,
           level,
+          previousAsUnit,
         );
         continue;
       }
     }
-    priced.add((line, hasQuantity, level));
+    priced.add((line, hasQuantity, level, asUnitPrice));
   }
   endItems();
 
   final fees =
       (serviceFee?.minorUnits ?? 0) +
       (deliveryFree ? 0 : deliveryFee?.minorUnits ?? 0);
+
+  // A count and one amount: read the amount as a unit price only when that
+  // brings the items closer to the subtotal (or the total less fees).
+  final target =
+      subtotal?.minorUnits ?? (total == null ? null : total!.minorUnits - fees);
+  if (target != null && asUnitPrices.any((m) => m != null)) {
+    final asUnit = [
+      for (final (i, line) in items.indexed)
+        asUnitPrices[i] == null
+            ? line
+            : ScannedLine(
+                total: asUnitPrices[i]!,
+                quantity: line.quantity,
+                description: line.description,
+              ),
+    ];
+    int off(List<ScannedLine> ls) =>
+        (ls.fold(0, (s, l) => s + l.total.minorUnits) - target).abs();
+    if (off(asUnit) < off(items)) items = asUnit;
+  }
   final discount = _discountToApply(
     discounts,
     total == null ? null : total!.minorUnits - itemSum() - fees,
@@ -289,7 +337,9 @@ _Label? _label(String row) {
   return null;
 }
 
-ScannedLine _item(
+/// The row as an item, and for a row of just a count and one amount, the
+/// line total if that amount is a unit price instead.
+(ScannedLine, Money?) _item(
   List<_Token> tokens,
   List<Money> amounts,
   Money largest,
@@ -335,6 +385,7 @@ ScannedLine _item(
   final used = <_Token>{};
   int quantity;
   Money lineTotal;
+  Money? asUnitPrice;
   if (best != null) {
     used.add(best.$1);
     quantity = best.$2;
@@ -345,10 +396,14 @@ ScannedLine _item(
         if (t.integer != null && q <= 99) (t, q),
     ];
     if (amounts.length == 1 && ints.length == 1) {
-      // A unit price and a count: 0.25 × 7.
+      // A count and one amount: usually the line total ("4 Fries 13.79"),
+      // sometimes a unit price (0.25 × 7). The totals decide later.
       used.add(ints.single.$1);
       quantity = ints.single.$2;
-      lineTotal = Money(amounts.single.minorUnits * quantity, currency);
+      lineTotal = amounts.single;
+      if (quantity > 1) {
+        asUnitPrice = Money(amounts.single.minorUnits * quantity, currency);
+      }
     } else {
       quantity = 1;
       lineTotal = largest;
@@ -361,10 +416,15 @@ ScannedLine _item(
         if (!t.isCurrency) t.text,
   ];
   final description = words.join(' ').trim();
-  return ScannedLine(
-    total: lineTotal,
-    quantity: quantity,
-    description: RegExp('[A-Za-z]').hasMatch(description) ? description : null,
+  return (
+    ScannedLine(
+      total: lineTotal,
+      quantity: quantity,
+      description: RegExp('[A-Za-z]').hasMatch(description)
+          ? description
+          : null,
+    ),
+    asUnitPrice,
   );
 }
 

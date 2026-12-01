@@ -2,6 +2,9 @@ import 'package:fixer/app.dart';
 import 'package:fixer/core/clock.dart';
 import 'package:fixer/core/ids.dart';
 import 'package:fixer/core/platform/share_gateway.dart';
+import 'package:fixer/features/backup/application/backup_service.dart';
+import 'package:fixer/features/backup/backup_files.dart';
+import 'package:fixer/features/backup/domain/backup.dart';
 import 'package:fixer/features/bill/application/auto_save.dart';
 import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/contacts/contacts_gateway.dart';
@@ -69,6 +72,41 @@ class FakeReceiptScanner implements ReceiptScanner {
   }
 }
 
+class FakeBackupStore implements BackupStore {
+  Map<String, Object?> data = {'bills': <Object?>[]};
+  ImportResult result = const ImportResult();
+  final restored = <ImportMode>[];
+
+  @override
+  int get schemaVersion => 5;
+
+  @override
+  Future<Map<String, Object?>> dump() async => data;
+
+  @override
+  Future<ImportResult> restore(
+    Map<String, Object?> data,
+    ImportMode mode,
+  ) async {
+    restored.add(mode);
+    return result;
+  }
+}
+
+class FakeBackupFiles implements BackupFiles {
+  final shared = <(String, String)>[];
+
+  /// The text of the next picked file; null = the user cancelled.
+  String? next;
+
+  @override
+  Future<void> share(String fileName, String contents, {Rect? origin}) async =>
+      shared.add((fileName, contents));
+
+  @override
+  Future<String?> pick() async => next;
+}
+
 class Harness {
   Harness();
   final share = FakeShareGateway();
@@ -79,6 +117,8 @@ class Harness {
   final contacts = FakeContactsGateway();
   final launcher = FakeMessageLauncher();
   final scanner = FakeReceiptScanner();
+  final backupStore = FakeBackupStore();
+  final backupFiles = FakeBackupFiles();
 }
 
 final testNow = DateTime(2026, 11, 27, 19);
@@ -111,6 +151,8 @@ Future<Harness> pumpApp(
         contactsGatewayProvider.overrideWithValue(h.contacts),
         messageLauncherProvider.overrideWithValue(h.launcher),
         receiptScannerProvider.overrideWithValue(h.scanner),
+        backupStoreProvider.overrideWithValue(h.backupStore),
+        backupFilesProvider.overrideWithValue(h.backupFiles),
         autoSaveDelayProvider.overrideWithValue(Duration.zero),
       ],
       child: const FixerApp(),

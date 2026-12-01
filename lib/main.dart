@@ -1,8 +1,10 @@
 import 'package:fixer/app.dart';
+import 'package:fixer/data/backup/drift_backup_store.dart';
 import 'package:fixer/data/db/app_database.dart';
 import 'package:fixer/data/repositories/drift_bill_repository.dart';
 import 'package:fixer/data/repositories/drift_tag_repository.dart';
 import 'package:fixer/data/repositories/drift_template_repository.dart';
+import 'package:fixer/features/backup/application/backup_service.dart';
 import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/messaging/application/template_repository.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
@@ -26,6 +28,7 @@ Future<void> main() async {
         tagRepositoryProvider.overrideWithValue(
           DriftTagRepository(db, idGenerator: const Uuid().v4),
         ),
+        backupStoreProvider.overrideWithValue(DriftBackupStore(db)),
         templateRepositoryProvider.overrideWithValue(
           DriftTemplateRepository(db),
         ),

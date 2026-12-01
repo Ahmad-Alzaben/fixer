@@ -151,6 +151,78 @@ void main() {
     expect(r.total, jod('1.75'));
   });
 
+  test('qty + line total (not unit price): subtotal decides, tax after', () {
+    final r = parseReceipt(
+      rows([
+        ['7th Circle'],
+        ['Invoice #:108138'],
+        ['Number of Prints # 1'],
+        ['01-12-2026 08:00 PM'],
+        ['TakeAway # 11'],
+        ['QTY', 'Items', 'Price'],
+        ['32', 'TACO BIRRIA.', '48.28'],
+        ['4', 'ASADA FRIES', '13.79'],
+        ['4', 'WATER', '1.72'],
+        ['2', 'JOY COLA', '1.29'],
+        ['Sub Total', '65.09'],
+        ['TAX16%', '10.41'],
+        ['Total : 75.50 JD'],
+        ['Visa Card 75.50'],
+        ['Number of guests: 1'],
+        ['Total Items # 42'],
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [
+      ('TACO BIRRIA.', 32, '48.280'),
+      ('ASADA FRIES', 4, '13.790'),
+      ('WATER', 4, '1.720'),
+      ('JOY COLA', 2, '1.290'),
+    ]);
+    expect(r.subtotal, jod('65.09'));
+    expect(r.total, jod('75.5'));
+  });
+
+  test('RTL (line total, qty, Arabic name): unlabelled total = sum', () {
+    final r = parseReceipt(
+      rows([
+        ['49'],
+        ['10:10:06', '01/12/2026'],
+        ['MASTER USER'],
+        ['4.500', '9', '600'],
+        ['5.000', '1'],
+        ['2.250', '1'],
+        ['7.500', '5'],
+        ['4.000', '2'],
+        ['23.250'],
+        ['0.000', '0.000'],
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [
+      (null, 9, '4.500'),
+      (null, 1, '5.000'),
+      (null, 1, '2.250'),
+      (null, 5, '7.500'),
+      (null, 2, '4.000'),
+    ]);
+    expect(r.total, jod('23.25'));
+  });
+
+  test(
+    'a count and one amount with no total: the amount is the line total',
+    () {
+      final r = parseReceipt(
+        rows([
+          ['2', 'Tea', '3.000'],
+          ['1', 'Cake', '2.500'],
+        ]),
+        Currency.jod,
+      );
+      expect(summary(r), [('Tea', 2, '3.000'), ('Cake', 1, '2.500')]);
+    },
+  );
+
   test('a tilted photo still groups each row', () {
     // 3° tilt: the right column sits ~10 px lower than the left, a quarter
     // of the row spacing, so naive grouping by y would mix rows up.

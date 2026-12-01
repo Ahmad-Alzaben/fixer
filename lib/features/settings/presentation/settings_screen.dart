@@ -2,6 +2,8 @@ import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/theme/app_accent.dart';
 import 'package:fixer/core/theme/app_theme.dart';
 import 'package:fixer/core/widgets/section_label.dart';
+import 'package:fixer/features/backup/application/backup_service.dart';
+import 'package:fixer/features/backup/presentation/backup_card.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/bill/domain/tax.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
@@ -15,6 +17,8 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Fields keep their own text, so they are rebuilt after an import.
+    final imports = ref.watch(importCountProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('SETTINGS')),
       body: ListView(
@@ -22,19 +26,19 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           const SectionLabel('You'),
           const SizedBox(height: Gap.s),
-          const _YourNameField(),
+          _YourNameField(key: ValueKey('your-name-$imports')),
           const SizedBox(height: Gap.xl),
           const SectionLabel('Bills'),
           const SizedBox(height: Gap.s),
-          const _DefaultCurrencyField(),
+          _DefaultCurrencyField(key: ValueKey('currency-$imports')),
           const SizedBox(height: Gap.m),
-          const _CountryCodeField(),
+          _CountryCodeField(key: ValueKey('country-$imports')),
           const SizedBox(height: Gap.xl),
           const SectionLabel('Tax'),
           const SizedBox(height: Gap.s),
-          const _TaxRateField(),
+          _TaxRateField(key: ValueKey('tax-rate-$imports')),
           const SizedBox(height: Gap.m),
-          const _DefaultTaxModeField(),
+          _DefaultTaxModeField(key: ValueKey('tax-mode-$imports')),
           const SizedBox(height: Gap.xl),
           const SectionLabel('Messages'),
           const SizedBox(height: Gap.s),
@@ -51,6 +55,10 @@ class SettingsScreen extends ConsumerWidget {
           const SectionLabel('Accent color'),
           const SizedBox(height: Gap.s),
           const _AccentPicker(),
+          const SizedBox(height: Gap.xl),
+          const SectionLabel('Backup'),
+          const SizedBox(height: Gap.s),
+          const BackupCard(),
         ],
       ),
     );
@@ -58,7 +66,7 @@ class SettingsScreen extends ConsumerWidget {
 }
 
 class _YourNameField extends ConsumerStatefulWidget {
-  const _YourNameField();
+  const _YourNameField({super.key});
 
   @override
   ConsumerState<_YourNameField> createState() => _YourNameFieldState();
@@ -95,7 +103,7 @@ class _YourNameFieldState extends ConsumerState<_YourNameField> {
 }
 
 class _DefaultCurrencyField extends ConsumerWidget {
-  const _DefaultCurrencyField();
+  const _DefaultCurrencyField({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -123,7 +131,7 @@ class _DefaultCurrencyField extends ConsumerWidget {
 }
 
 class _CountryCodeField extends ConsumerStatefulWidget {
-  const _CountryCodeField();
+  const _CountryCodeField({super.key});
 
   @override
   ConsumerState<_CountryCodeField> createState() => _CountryCodeFieldState();
@@ -169,7 +177,7 @@ class _CountryCodeFieldState extends ConsumerState<_CountryCodeField> {
 }
 
 class _TaxRateField extends ConsumerStatefulWidget {
-  const _TaxRateField();
+  const _TaxRateField({super.key});
 
   @override
   ConsumerState<_TaxRateField> createState() => _TaxRateFieldState();
@@ -217,7 +225,7 @@ class _TaxRateFieldState extends ConsumerState<_TaxRateField> {
 }
 
 class _DefaultTaxModeField extends ConsumerWidget {
-  const _DefaultTaxModeField();
+  const _DefaultTaxModeField({super.key});
 
   static const _labels = {
     TaxMode.none: 'No tax',
