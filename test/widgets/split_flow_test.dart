@@ -53,6 +53,16 @@ void main() {
     expect(find.text('Enter a price above 0'), findsOneWidget);
   });
 
+  testWidgets('bug: a price typed without the 0 (".9") is accepted', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    await addPerson(tester, 'A');
+    await addPrice(tester, 'id1', '.9');
+    expect(find.text('Enter a price above 0'), findsNothing);
+    expect(find.text('0.900 JOD'), findsWidgets); // subtotal + total bar
+  });
+
   testWidgets('brief example: results show each share and copy text', (
     tester,
   ) async {

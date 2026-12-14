@@ -11,13 +11,13 @@ class Money implements Comparable<Money> {
   final int minorUnits;
   final Currency currency;
 
-  static final _pattern = RegExp(r'^(\d+)(?:\.(\d+))?$');
+  static final _pattern = RegExp(r'^(\d*)(?:\.(\d+))?$');
 
   /// Largest accepted amount is 999,999,999 in the major unit, which keeps
   /// every sum far inside 64-bit integers.
   static const maxWholeDigits = 9;
 
-  /// Parses a non-negative decimal string such as `"1.45"`.
+  /// Parses a non-negative decimal string such as `"1.45"` or `".9"`.
   ///
   /// Throws [FormatException] for negative, malformed, or over-precise input.
   factory Money.parse(String input, Currency currency) {
@@ -28,6 +28,9 @@ class Money implements Comparable<Money> {
     }
     final whole = match.group(1)!;
     final fraction = match.group(2) ?? '';
+    if (whole.isEmpty && fraction.isEmpty) {
+      throw FormatException('Not a valid amount', input);
+    }
     if (whole.replaceFirst(RegExp(r'^0+'), '').length > maxWholeDigits) {
       throw FormatException('Amount is too large', input);
     }
@@ -39,7 +42,7 @@ class Money implements Comparable<Money> {
     }
     final padded = fraction.padRight(currency.minorDigits, '0');
     final minor =
-        int.parse(whole) * currency.minorPerMajor +
+        (whole.isEmpty ? 0 : int.parse(whole)) * currency.minorPerMajor +
         (padded.isEmpty ? 0 : int.parse(padded));
     return Money(minor, currency);
   }

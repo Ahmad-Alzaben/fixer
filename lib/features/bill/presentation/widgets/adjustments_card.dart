@@ -170,8 +170,32 @@ class _MoneyField extends StatefulWidget {
 
 class _MoneyFieldState extends State<_MoneyField> {
   late final _controller = TextEditingController(
-    text: widget.initial.isZero ? '' : widget.initial.toDecimalString(),
+    text: _textFor(widget.initial),
   );
+
+  static String _textFor(Money value) =>
+      value.isZero ? '' : value.toDecimalString();
+
+  /// What the field currently holds, or null while it is half typed ("1.").
+  Money? _typed() {
+    final text = _controller.text;
+    if (text.trim().isEmpty) return Money.zero(widget.currency);
+    try {
+      return Money.parse(text, widget.currency);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  void didUpdateWidget(_MoneyField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A value set somewhere else (a scanned receipt) shows up in the field.
+    // The user's own typing already matches the bill, so it is left alone.
+    if (widget.initial != oldWidget.initial && widget.initial != _typed()) {
+      _controller.text = _textFor(widget.initial);
+    }
+  }
 
   @override
   void dispose() {

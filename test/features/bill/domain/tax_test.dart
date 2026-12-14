@@ -62,6 +62,7 @@ void main() {
       expect(parseTaxPercent('16.25'), 1625);
       expect(parseTaxPercent('0'), 0);
       expect(parseTaxPercent('100'), 10000);
+      expect(parseTaxPercent('.5'), 50);
     });
 
     test('rejects blank, negative, over-precise or over 100%', () {

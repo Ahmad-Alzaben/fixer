@@ -24,6 +24,13 @@ void main() {
       expect(Money.parse(' 2.130 ', Currency.jod).minorUnits, 2130);
     });
 
+    test('accepts a leading decimal point without a 0', () {
+      expect(Money.parse('.9', Currency.jod).minorUnits, 900);
+      expect(Money.parse('.005', Currency.jod).minorUnits, 5);
+      expect(Money.parse(' .25 ', Currency.usd).minorUnits, 25);
+      expect(() => Money.parse('.5', Currency.jpy), throwsFormatException);
+    });
+
     test('respects precision of 2-digit and 0-digit currencies', () {
       expect(Money.parse('1.4', Currency.usd).minorUnits, 140);
       expect(Money.parse('1200', Currency.jpy).minorUnits, 1200);

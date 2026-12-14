@@ -149,6 +149,33 @@ void main() {
     expect(bill.serviceFee.isZero, isTrue);
   });
 
+  testWidgets('bug: a scanned service fee fills the open fee field and can '
+      'be changed there', (tester) async {
+    final h = await pumpApp(tester);
+    h.scanner.next = chili;
+    await addPerson(tester, 'A');
+    // The fees card is open (and empty) before scanning.
+    await setAdjustment(tester, 'Service fee', '');
+    final field = find.widgetWithText(TextField, 'Service fee');
+    expect(tester.widget<TextField>(field).controller!.text, '');
+
+    await scan(tester);
+    await tapKey(tester, 'scan-everyone-0');
+    await tapKey(tester, 'scan-everyone-1');
+    await tapKey(tester, 'scan-everyone-2');
+    await tester.tap(find.text('Add to bill'));
+    await tester.pumpAndSettle();
+
+    await scrollTo(tester, field);
+    expect(tester.widget<TextField>(field).controller!.text, '0.508');
+
+    await tester.enterText(field, '.6');
+    await tester.pumpAndSettle();
+    final bill = containerOf(tester).read(billEditorProvider);
+    expect(bill.serviceFee.toDecimalString(), '0.600');
+    expect(tester.widget<TextField>(field).controller!.text, '.6');
+  });
+
   testWidgets('a photo with no prices, a failure, or a cancel', (tester) async {
     final h = await pumpApp(tester);
     await addPerson(tester, 'A');
