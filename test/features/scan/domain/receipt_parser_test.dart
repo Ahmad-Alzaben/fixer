@@ -21,6 +21,20 @@ List<OcrLine> rows(List<List<String>> rows, {double slope = 0}) => [
       ),
 ];
 
+/// OCR lines at given left edges, one row per entry, 70 px apart, like a
+/// photo where some rows are indented (add-ons under their item).
+List<OcrLine> indented(List<List<(double, String)>> rows) => [
+  for (final (r, row) in rows.indexed)
+    for (final (left, text) in row)
+      OcrLine(
+        text: text,
+        left: left,
+        right: left + 20.0 * text.length,
+        top: 100.0 + r * 70,
+        bottom: 140.0 + r * 70,
+      ),
+];
+
 List<(String?, int, String)> summary(ScannedReceipt r) => [
   for (final l in r.lines)
     (l.description, l.quantity, l.total.toDecimalString()),
@@ -342,6 +356,82 @@ void main() {
     ]);
     expect(r.lines[3].quantity, 3);
     expect(r.total, jod('34.232'));
+  });
+
+  test('add-ons indented under an item are merged into it; faint decimal '
+      'points read as spaces (5 991) still give the price', () {
+    // HASH receipt: "↳ 1 × UPGRADE PEPPARO" rows belong to the burger above
+    // them. ML Kit misreads the arrow as a digit ("4 1x", "62x").
+    final r = parseReceipt(
+      indented([
+        [(430, '17-12-2026 08:22')],
+        [(540, 'Table # 5')],
+        [(120, 'QTY'), (280, 'Items'), (1010, 'Price')],
+        [(180, '1'), (280, 'HASH 200 M.'), (1000, '5 991')],
+        [(285, '• 1 × MEDIUM WELL')],
+        [(285, '4 1x UPGRADE PEPPARO'), (1030, '0.948')],
+        [(180, '2'), (285, 'PHILLY STEAK SAND'), (980, '12.069')],
+        [(180, '2'), (285, 'BACON ASH 200 M.'), (980, '12.931')],
+        [(290, '• 2 × MEDIUM WELL')],
+        [(290, '62x UPGRADE PEPPARO'), (1040, '1.897')],
+        [(195, '1'), (290, 'CHICKEN BITES'), (1030, '2.37')],
+        [(195, '2'), (295, 'GARLIC TRUFFLE SA'), (1030, '0.69')],
+        [(200, '1'), (295, 'THE MUSH 200 M.'), (1000, '6 466')],
+        [(300, '• 1 × MEDIUM WELL')],
+        [(300, '4 1x UPGRADE PEPPARO'), (1030, '0.948')],
+        [(205, '1'), (300, 'SOFT DRINK'), (1000, '0.517')],
+        [(300, 'Sub Total'), (965, '44.827')],
+        [(300, 'TAX 16%'), (990, '7.172')],
+        [(345, 'Total : 51.999 JD')],
+        [(430, 'Cash JD 51.999')],
+        [(385, 'Served by: Mahmoud')],
+        [(490, 'Guests #: 1')],
+        [(495, 'Items #: 10')],
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [
+      ('HASH M.', 1, '6.939'),
+      ('PHILLY STEAK SAND', 2, '12.069'),
+      ('BACON ASH M.', 2, '14.828'),
+      ('CHICKEN BITES', 1, '2.370'),
+      ('GARLIC TRUFFLE SA', 2, '0.690'),
+      ('THE MUSH M.', 1, '7.414'),
+      ('SOFT DRINK', 1, '0.517'),
+    ]);
+    expect(r.subtotal, jod('44.827'));
+    expect(r.total, jod('51.999'));
+    expect(r.serviceFee, isNull);
+    expect(r.discount, isNull);
+  });
+
+  test('"2x Burger" items that are not indented stay separate lines', () {
+    final r = parseReceipt(
+      rows([
+        ['2x Burger', '5.000'],
+        ['1x Fries', '1.500'],
+        ['Total', '6.500'],
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [('2x Burger', 1, '5.000'), ('1x Fries', 1, '1.500')]);
+  });
+
+  test('an add-on whose item lost its price is not merged into the item '
+      'before that', () {
+    final r = parseReceipt(
+      indented([
+        [(180, '1'), (280, 'CHICKEN BITES'), (1000, '2.370')],
+        [(180, '1'), (280, 'THE MUSH'), (1000, 'G.4G6')],
+        [(285, '1x UPGRADE PEPPARO'), (1030, '0.948')],
+        [(300, 'Sub Total'), (965, '9.784')],
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [
+      ('CHICKEN BITES', 1, '2.370'),
+      ('1x UPGRADE PEPPARO', 1, '0.948'),
+    ]);
   });
 
   test('a header line like "Cash Customer" does not end the items', () {

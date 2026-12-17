@@ -67,6 +67,9 @@ class ScannedReceipt {
 /// otherwise the largest. A row of just a count and one amount is read as
 /// count + line total, unless the receipt's total says it is a unit price.
 ///
+/// - An add-on row ("↳ 1 × UPGRADE 0.948"), indented under an item, is
+///   added to that item's price.
+/// - A faint decimal point read as a space ("5 991") still gives 5.991.
 /// - A crossed-out original price (delivery apps print it just below the
 ///   real price, often with the rest of the item's name) is dropped and
 ///   its text added to the item's name.
@@ -95,6 +98,9 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
   final priced = <(ScannedLine, bool, double, Money?)>[];
   // The unit-price totals of the kept items, until the totals decide.
   var asUnitPrices = <Money?>[];
+  // Left edge of the row of the last item, while add-ons below it can still
+  // be added to it (null once a row without a price comes between).
+  double? itemLeft;
   void endItems() {
     if (!inItems) return;
     inItems = false;
@@ -158,7 +164,7 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
     }
   }
 
-  for (final (index, (row, level)) in rows.indexed) {
+  for (final (index, (row, level, left)) in rows.indexed) {
     final tokens = _Token.split(row, currency);
     // A row of bare numbers like "1000 1000" has lost its decimal points.
     if (tokens.every((t) => t.amount == null) &&
@@ -166,6 +172,13 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       tokens.setAll(0, [
         for (final t in tokens) t.withImpliedDecimals(currency),
       ]);
+    }
+    // A faint decimal point read as a space: "5 991" is 5.991.
+    if (tokens.every((t) => t.amount == null)) {
+      final joined = _Token.joinSplitAmount(tokens, currency);
+      if (joined != null) {
+        tokens.replaceRange(tokens.length - 2, tokens.length, [joined]);
+      }
     }
     final amounts = [
       for (final t in tokens)
@@ -208,7 +221,13 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       continue;
     }
 
-    if (largest == null) continue;
+    final addOn = _addOn.hasMatch(row);
+    if (largest == null) {
+      // An item whose price was not read: its add-ons must not go to the
+      // item before it. Option rows ("• 1 × MEDIUM WELL") keep it open.
+      if (!addOn && RegExp('[A-Za-z]').hasMatch(row)) itemLeft = null;
+      continue;
+    }
     if (pending != null) {
       fill(pending, largest);
       pending = null;
@@ -218,6 +237,25 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
 
     final (line, asUnitPrice) = _item(tokens, amounts, largest, currency);
     final hasQuantity = tokens.any((t) => t.integer != null);
+    final parentLeft = itemLeft;
+    if (addOn && parentLeft != null && left > parentLeft + lineHeight) {
+      // "↳ 2 × UPGRADE 1.897" under "2 BACON ASH 12.931": part of that item.
+      final (item, itemHasQuantity, _, itemAsUnit) = priced.last;
+      priced.last = (
+        ScannedLine(
+          total: item.total + line.total,
+          quantity: item.quantity,
+          description: item.description,
+        ),
+        itemHasQuantity,
+        level,
+        itemAsUnit == null
+            ? null
+            : itemAsUnit +
+                  Money(line.total.minorUnits * item.quantity, currency),
+      );
+      continue;
+    }
     if (priced.isNotEmpty) {
       final (previous, previousHasQuantity, previousLevel, previousAsUnit) =
           priced.last;
@@ -254,6 +292,7 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       }
     }
     priced.add((line, hasQuantity, level, asUnitPrice));
+    itemLeft = left;
   }
   endItems();
 
@@ -323,6 +362,8 @@ final _service = RegExp(r'\bservice\b');
 final _delivery = RegExp(r'\bdelivery\b');
 final _discount = RegExp(r'\b(discount|promo\w*|coupon|voucher)\b');
 final _free = RegExp(r'\bfree\b');
+// "1 × UPGRADE", "2x CHEESE": an add-on or option printed under an item.
+final _addOn = RegExp(r'\d\s*[xX×*]\s*[A-Za-z]');
 final _other = RegExp(r'\b(vat|tax|visa|cash|paid|change|card|balance|tip)\b');
 
 _Label? _label(String row) {
@@ -432,8 +473,8 @@ int _pow10(int n) => n == 0 ? 1 : 10 * _pow10(n - 1);
 
 /// Groups lines into rows: lines whose tilt-corrected centres are within
 /// half a line height of each other, read left to right. Returns each row's
-/// text and vertical position, and the median line height.
-(List<(String, double)>, double) _rows(List<OcrLine> lines) {
+/// text, vertical position and left edge, and the median line height.
+(List<(String, double, double)>, double) _rows(List<OcrLine> lines) {
   if (lines.isEmpty) return (const [], 0);
   final slopes = [for (final l in lines) l.slope]..sort();
   final slope = slopes[slopes.length ~/ 2];
@@ -462,6 +503,7 @@ int _pow10(int n) => n == 0 ? 1 : 10 * _pow10(n - 1);
               .map((l) => l.text)
               .join(' '),
           mean(row),
+          row.map((l) => l.left).reduce((a, b) => a < b ? a : b),
         ),
     ],
     lineHeight,
@@ -520,6 +562,20 @@ class _Token {
       amount == null && _integer.hasMatch(bare) ? int.parse(bare) : null,
       isCurrency,
     );
+  }
+
+  /// The last two tokens as one amount when they are its whole part and
+  /// exactly the currency's decimals ("5", "991" → 5.991 JOD).
+  static _Token? joinSplitAmount(List<_Token> tokens, Currency currency) {
+    if (currency.minorDigits == 0 || tokens.length < 2) return null;
+    final whole = tokens[tokens.length - 2].text;
+    final fraction = tokens.last.text;
+    if (!RegExp(r'^\d{1,7}$').hasMatch(whole) ||
+        !RegExp('^\\d{${currency.minorDigits}}\$').hasMatch(fraction)) {
+      return null;
+    }
+    final text = '$whole.$fraction';
+    return _Token(text, Money.parse(text, currency), null, false);
   }
 
   static String _digits(String s) =>
