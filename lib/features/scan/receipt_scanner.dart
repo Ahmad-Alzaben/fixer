@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:fixer/features/scan/domain/receipt_parser.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,17 +9,26 @@ import 'package:image_picker/image_picker.dart';
 
 enum ScanSource { camera, gallery }
 
-/// Takes or picks a receipt photo and returns the text lines on it, or null
-/// when the user cancels.
+/// A receipt photo (encoded image bytes) and the text lines found on it.
+class ReceiptScan {
+  const ReceiptScan({required this.lines, required this.photo});
+
+  final List<OcrLine> lines;
+  final Uint8List photo;
+}
+
+/// Takes or picks a receipt photo and reads the text lines on it. Null when
+/// the user cancels.
 abstract interface class ReceiptScanner {
-  Future<List<OcrLine>?> scan(ScanSource source);
+  Future<ReceiptScan?> scan(ScanSource source);
 }
 
 /// On-device text recognition (Google ML Kit, Latin script). Nothing leaves
-/// the phone; the photo copy is deleted after reading.
+/// the phone; the photo copy is deleted after reading, and the photo is only
+/// kept in memory while the receipt is reviewed.
 class MlKitReceiptScanner implements ReceiptScanner {
   @override
-  Future<List<OcrLine>?> scan(ScanSource source) async {
+  Future<ReceiptScan?> scan(ScanSource source) async {
     final photo = await ImagePicker().pickImage(
       source: source == ScanSource.camera
           ? ImageSource.camera
@@ -33,18 +43,21 @@ class MlKitReceiptScanner implements ReceiptScanner {
       final text = await recognizer.processImage(
         InputImage.fromFilePath(photo.path),
       );
-      return [
-        for (final block in text.blocks)
-          for (final line in block.lines)
-            OcrLine(
-              text: line.text,
-              left: line.boundingBox.left,
-              top: line.boundingBox.top,
-              right: line.boundingBox.right,
-              bottom: line.boundingBox.bottom,
-              slope: _slope(line.cornerPoints),
-            ),
-      ];
+      return ReceiptScan(
+        photo: await photo.readAsBytes(),
+        lines: [
+          for (final block in text.blocks)
+            for (final line in block.lines)
+              OcrLine(
+                text: line.text,
+                left: line.boundingBox.left,
+                top: line.boundingBox.top,
+                right: line.boundingBox.right,
+                bottom: line.boundingBox.bottom,
+                slope: _slope(line.cornerPoints),
+              ),
+        ],
+      );
     } finally {
       await recognizer.close();
       // image_picker hands back a copy in the app's cache.

@@ -203,20 +203,20 @@ class _ScanButton extends ConsumerWidget {
     );
     if (source == null || !context.mounted) return;
 
-    final List<OcrLine>? lines;
+    final ReceiptScan? scan;
     try {
-      lines = await ref.read(receiptScannerProvider).scan(source);
+      scan = await ref.read(receiptScannerProvider).scan(source);
     } on Exception {
       say("Couldn't read the photo. Try again.");
       return;
     }
-    if (lines == null || !context.mounted) return;
-    final receipt = parseReceipt(lines, bill.currency);
+    if (scan == null || !context.mounted) return;
+    final receipt = parseReceipt(scan.lines, bill.currency);
     if (receipt.lines.isEmpty) {
       say('No prices found. Try a sharper, straighter photo.');
       return;
     }
-    await context.push(Routes.scanReview, extra: receipt);
+    await context.push(Routes.scanReview, extra: (receipt, scan.photo));
   }
 }
 

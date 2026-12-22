@@ -102,6 +102,7 @@ void main() {
       findsOneWidget,
     );
     await tester.enterText(find.byKey(const ValueKey('scan-price-1')), '6.018');
+    await tapKey(tester, 'scan-description-2');
     await tester.enterText(
       find.byKey(const ValueKey('scan-description-2')),
       'Fries',
@@ -174,6 +175,84 @@ void main() {
     final bill = containerOf(tester).read(billEditorProvider);
     expect(bill.serviceFee.toDecimalString(), '0.600');
     expect(tester.widget<TextField>(field).controller!.text, '.6');
+  });
+
+  testWidgets('the scanned photo tops the review; it opens large, and going '
+      'back keeps the edits', (tester) async {
+    final h = await pumpApp(tester);
+    h.scanner.next = chili;
+    await addPerson(tester, 'A');
+    await scan(tester);
+
+    // The photo is above the lines.
+    final photo = find.byKey(const ValueKey('scan-photo'));
+    expect(
+      tester.getBottomLeft(photo).dy,
+      lessThan(tester.getTopLeft(find.text('Line 1')).dy),
+    );
+    await tester.enterText(find.byKey(const ValueKey('scan-price-0')), '7.5');
+
+    await tester.tap(photo);
+    await tester.pumpAndSettle();
+    expect(find.text('Receipt photo'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    final viewer = find.byType(InteractiveViewer);
+    final image = tester.widget<Image>(
+      find.descendant(of: viewer, matching: find.byType(Image)),
+    );
+    expect((image.image as MemoryImage).bytes, testPhoto);
+
+    // Pinch to zoom.
+    final center = tester.getCenter(viewer);
+    final one = await tester.startGesture(center - const Offset(20, 0));
+    final two = await tester.startGesture(center + const Offset(20, 0));
+    await one.moveBy(const Offset(-80, 0));
+    await two.moveBy(const Offset(80, 0));
+    await one.up();
+    await two.up();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(Image).last).width,
+      greaterThan(tester.getSize(viewer).width * 1.5),
+    );
+
+    // The phone's back button returns to the review, not to the bill.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Check receipt'), findsOneWidget);
+    expect(find.text('7.5'), findsOneWidget);
+  });
+
+  testWidgets('the photo can be opened with the lines scrolled down; a line '
+      'removed and one added after comparing', (tester) async {
+    final h = await pumpApp(tester);
+    h.scanner.next = chili;
+    await addPerson(tester, 'A');
+    await scan(tester);
+    await tapKey(tester, 'scan-remove-2');
+    await tapKey(tester, 'scan-add-line');
+
+    await tester.tap(find.byTooltip('Open receipt photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Receipt photo'), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+
+    // Lines 0 and 1, and the new one (3); the removed line is gone.
+    expect(find.byKey(const ValueKey('scan-line-2')), findsNothing);
+    await tester.enterText(find.byKey(const ValueKey('scan-price-3')), '1.388');
+    await tapKey(tester, 'scan-everyone-3');
+    await tapKey(tester, 'scan-everyone-0');
+    await tapKey(tester, 'scan-everyone-1');
+    expect(find.text('Lines: 13.424 JOD'), findsOneWidget);
+    await tester.tap(find.text('Add to bill'));
+    await tester.pumpAndSettle();
+    final bill = containerOf(tester).read(billEditorProvider);
+    expect(bill.people.single.items.map((i) => i.price.toDecimalString()), [
+      '6.018',
+      '6.018',
+      '1.388',
+    ]);
   });
 
   testWidgets('a photo with no prices, a failure, or a cancel', (tester) async {

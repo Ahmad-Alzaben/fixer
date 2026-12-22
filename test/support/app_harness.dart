@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:fixer/app.dart';
 import 'package:fixer/core/clock.dart';
 import 'package:fixer/core/ids.dart';
@@ -58,17 +60,24 @@ class FakeMessageLauncher implements MessageLauncher {
   }
 }
 
+/// A 1×1 PNG, standing in for the scanned photo.
+final testPhoto = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGA'
+  'WjR9awAAAABJRU5ErkJggg==',
+);
+
 class FakeReceiptScanner implements ReceiptScanner {
-  /// What the next scan returns; null = the user cancelled.
+  /// The lines the next scan reads; null = the user cancelled.
   List<OcrLine>? next;
   bool fail = false;
   final sources = <ScanSource>[];
 
   @override
-  Future<List<OcrLine>?> scan(ScanSource source) async {
+  Future<ReceiptScan?> scan(ScanSource source) async {
     sources.add(source);
     if (fail) throw Exception('recogniser failed');
-    return next;
+    final lines = next;
+    return lines == null ? null : ReceiptScan(lines: lines, photo: testPhoto);
   }
 }
 

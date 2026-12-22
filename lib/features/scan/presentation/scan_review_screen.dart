@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/money/money.dart';
 import 'package:fixer/core/theme/app_theme.dart';
@@ -9,12 +11,15 @@ import 'package:fixer/features/scan/domain/receipt_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Check and correct the lines read from a receipt, choose who had each
-/// one, then add them to the bill.
+/// Check and correct the lines read from a receipt against its photo, choose
+/// who had each one, then add them to the bill.
 class ScanReviewScreen extends ConsumerStatefulWidget {
-  const ScanReviewScreen({required this.receipt, super.key});
+  const ScanReviewScreen({required this.receipt, this.photo, super.key});
 
   final ScannedReceipt receipt;
+
+  /// The scanned photo (encoded image bytes).
+  final Uint8List? photo;
 
   @override
   ConsumerState<ScanReviewScreen> createState() => _ScanReviewScreenState();
@@ -68,6 +73,16 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
     } on FormatException {
       return null;
     }
+  }
+
+  void _openPhoto(Uint8List photo) {
+    // Over the whole app (no bottom navigation), so the photo gets the room.
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _PhotoScreen(photo: photo),
+      ),
+    );
   }
 
   void _addToBill(Bill bill) {
@@ -129,6 +144,7 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       (s, l) => s + (_parse(l, bill)?.minorUnits ?? 0),
     );
     final receipt = widget.receipt;
+    final photo = widget.photo;
     int used(bool on, Money? value) => on ? value?.minorUnits ?? 0 : 0;
     // Lines + the fees and discount being used, to check against the total.
     final adjusted =
@@ -142,10 +158,26 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
     final matches = compareTo == null || compareTo.minorUnits == compareWith;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Check receipt')),
+      appBar: AppBar(
+        title: const Text('Check receipt'),
+        actions: [
+          // Always in reach, also when the photo is scrolled away.
+          if (photo != null)
+            IconButton(
+              tooltip: 'Open receipt photo',
+              icon: const Icon(Icons.receipt_long_outlined),
+              onPressed: () => _openPhoto(photo),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.xl),
         children: [
+          if (photo != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gap.m),
+              child: _PhotoCard(photo: photo, onOpen: () => _openPhoto(photo)),
+            ),
           Text(
             'Compare each line with the receipt, fix anything misread, '
             'then tap who had it. Several people split a line equally.',
@@ -260,6 +292,72 @@ class _ScanReviewScreenState extends ConsumerState<ScanReviewScreen> {
       ),
     );
   }
+}
+
+/// The scanned photo at the top of the review; a tap opens it large.
+class _PhotoCard extends StatelessWidget {
+  const _PhotoCard({required this.photo, required this.onOpen});
+
+  final Uint8List photo;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('scan-photo'),
+        onTap: onOpen,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 96,
+              height: 96,
+              child: Image.memory(
+                photo,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
+            ),
+            const SizedBox(width: Gap.m),
+            Expanded(
+              child: Text(
+                'Tap to open the photo and compare it with the lines',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(Gap.m),
+              child: Icon(Icons.zoom_in, color: theme.colorScheme.primary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The whole photo on its own screen: pinch to zoom, drag to move.
+class _PhotoScreen extends StatelessWidget {
+  const _PhotoScreen({required this.photo});
+
+  final Uint8List photo;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Receipt photo')),
+    body: InteractiveViewer(
+      maxScale: 8,
+      child: SizedBox.expand(
+        child: Image.memory(
+          photo,
+          fit: BoxFit.contain,
+          semanticLabel: 'Receipt photo',
+        ),
+      ),
+    ),
+  );
 }
 
 class _AmountCheckbox extends StatelessWidget {

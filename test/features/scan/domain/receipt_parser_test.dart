@@ -534,6 +534,113 @@ void main() {
     });
   });
 
+  // Boxes measured on the owner's photos, not recorded from ML Kit: the texts
+  // are what a Latin-only recogniser can be expected to see.
+  // (left, top, right, bottom, slope, text)
+  List<OcrLine> boxes(List<(int, int, int, int, double, String)> lines) => [
+    for (final (l, t, rt, b, s, text) in lines)
+      OcrLine(
+        text: text,
+        left: l.toDouble(),
+        top: t.toDouble(),
+        right: rt.toDouble(),
+        bottom: b.toDouble(),
+        slope: s,
+      ),
+  ];
+
+  group('Arabic receipt, crumpled and tilted (total, price, quantity)', () {
+    // Right side about 4° higher. As in the recorded supermarket receipt,
+    // many short numbers come back level (slope 0).
+    List<OcrLine> receipt({String secondTotal = '3.25'}) => boxes([
+      (654, 232, 1002, 316, 0.000, '1-1-10001'),
+      (659, 345, 725, 393, 0.000, '21'),
+      (457, 592, 1185, 728, -0.090, '12:30:00 2026/01/01'),
+      (705, 720, 770, 772, 0.000, '27'),
+      (1104, 836, 1152, 879, 0.000, '27'),
+      (258, 1140, 374, 1194, 0.000, '0.50'),
+      (594, 1114, 718, 1168, -0.076, '0.50'),
+      (985, 1096, 1012, 1144, 0.000, '1'),
+      (260, 1242, 368, 1294, 0.000, secondTotal),
+      (602, 1218, 723, 1270, 0.000, '3.25'),
+      (988, 1194, 1014, 1246, 0.000, '1'),
+      (266, 1344, 376, 1396, -0.074, '7.00'),
+      (612, 1322, 727, 1376, 0.000, '1.75'),
+      (985, 1290, 1016, 1340, 0.000, '4'),
+      (275, 1558, 390, 1610, 0.000, '2.00'),
+      (624, 1526, 741, 1580, -0.080, '0.50'),
+      (1000, 1486, 1032, 1538, 0.000, '4'),
+      (668, 1626, 850, 1704, 0.000, '12.75'),
+      (716, 1748, 861, 1812, 0.000, '0.00'),
+      (726, 1876, 872, 1944, -0.055, '0.00'),
+      (628, 2020, 886, 2120, -0.070, '12.75'),
+      (712, 2188, 892, 2258, 0.000, '12.75'),
+      (760, 2320, 904, 2386, 0.000, '0.00'),
+      (730, 2452, 916, 2528, -0.065, '12.75'),
+    ]);
+
+    test('the four items only; repeated totals and zeros are not items', () {
+      final r = parseReceipt(receipt(), Currency.jod);
+      expect(summary(r), [
+        (null, 1, '0.500'),
+        (null, 1, '3.250'),
+        (null, 4, '7.000'),
+        (null, 4, '2.000'),
+      ]);
+      expect(r.total, jod('12.75'));
+    });
+
+    test('with a misread item the repeated total is still not an item', () {
+      final r = parseReceipt(receipt(secondTotal: '3.26'), Currency.jod);
+      expect(r.lines.length, 4);
+      expect(r.total, jod('12.75'));
+    });
+  });
+
+  test('delivery app cart: prices once each, no status bar, crossed-out '
+      'prices or counts', () {
+    // Each item has a count stepper below its crossed-out price, one also a
+    // note in Arabic. Address and shop left out.
+    final r = parseReceipt(
+      boxes([
+        (63, 42, 150, 80, 0.000, '10:24'),
+        (706, 40, 768, 66, 0.000, '0.05'),
+        (714, 62, 760, 82, 0.000, 'KB/S'),
+        (779, 42, 811, 82, 0.000, 'Vo'),
+        (944, 44, 1020, 80, 0.000, '50%'),
+        (46, 346, 316, 398, 0.000, 'Your cart'),
+        (694, 392, 1020, 432, 0.000, 'Add more items'),
+        (48, 443, 190, 482, 0.000, '4 items'),
+        (241, 612, 566, 656, 0.000, 'mohamra with'),
+        (826, 612, 1031, 656, 0.000, '1.40 JOD'),
+        (241, 684, 435, 728, 0.000, 'kashkval'),
+        (854, 688, 1033, 728, 0.000, '2.80 JOD'),
+        (876, 794, 988, 836, 0.000, '1 +'),
+        (241, 986, 474, 1040, 0.000, 'Plain Eggs'),
+        (826, 987, 1031, 1031, 0.000, '1.43 JOD'),
+        (239, 1076, 404, 1110, 0.000, '1x Salami'),
+        (857, 1063, 1033, 1103, 0.000, '2.78 JOD'),
+        (240, 1150, 672, 1200, 0.000, 'aguul Jala9 a.as alo'),
+        (878, 1168, 988, 1210, 0.000, '1 +'),
+        (313, 1253, 392, 1293, 0.000, 'Edit'),
+        (241, 1447, 627, 1490, 0.000, 'Eggs with Yellow'),
+        (816, 1446, 1031, 1490, 0.000, '3.64 JOD'),
+        (241, 1518, 415, 1562, 0.000, 'Cheese'),
+        (866, 1522, 1035, 1564, 0.000, '7.14 JOD'),
+        (780, 1627, 988, 1669, 0.000, '- 2 +'),
+        (166, 1819, 730, 1859, 0.000, 'Add a note to the restaurant'),
+        (353, 2283, 726, 2336, 0.000, 'Cancel order (3)'),
+      ]),
+      Currency.jod,
+    );
+    expect(summary(r), [
+      ('mohamra with kashkval', 1, '1.400'),
+      ('Plain Eggs 1x Salami', 1, '1.430'),
+      ('Eggs with Yellow Cheese', 1, '3.640'),
+    ]);
+    expect(r.total, isNull);
+  });
+
   test('discounts that do not add up to the total are all kept', () {
     final r = parseReceipt(
       rows([
@@ -573,6 +680,22 @@ void main() {
       Currency.jod,
     );
     expect(r.lines.map((l) => l.description), ['Tea', 'Burger']);
+  });
+
+  test('a dearer item with notes printed below it is not a crossed-out '
+      'price', () {
+    final r = parseReceipt(
+      rows([
+        ['Tea', 'JOD 1.000'],
+        ['Burger', 'JOD 5.000'],
+        ['no onion'],
+        ['well done'],
+        ['Cake', 'JOD 2.000'],
+        ['Total', 'JOD 8.000'],
+      ]),
+      Currency.jod,
+    );
+    expect(r.lines.map((l) => l.description), ['Tea', 'Burger', 'Cake']);
   });
 
   test('evenly spaced named items with rising prices all stay items', () {

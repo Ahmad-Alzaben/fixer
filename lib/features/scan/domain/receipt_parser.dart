@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/money/money.dart';
 
@@ -73,9 +75,13 @@ class ScannedReceipt {
 /// - A crossed-out original price (delivery apps print it just below the
 ///   real price, often with the rest of the item's name) is dropped and
 ///   its text added to the item's name.
+/// - Rows of 0.00 (no discount, no tax, nothing left to pay) and the
+///   phone's status bar on a screenshot (clock, "0.05 KB/s") are not items.
 /// - Summary labels are only recognised in Latin script. Without one, the
 ///   last priced row that equals the sum of all rows above it (and sits
 ///   near the end) is taken as the total, and rows after it are dropped.
+///   If a misread item breaks that sum, an amount printed three or more
+///   times on rows of its own, above every item, is taken instead.
 /// - When the total is known, only the discounts that make items + fees −
 ///   discounts equal it are kept (a promotion already in the prices is
 ///   listed too on some receipts).
@@ -96,6 +102,9 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
   // quantity, its vertical position, and its total if its one amount is a
   // unit price (see [_item]).
   final priced = <(ScannedLine, bool, double, Money?)>[];
+  // The amounts that are the only number on their row, with the number of
+  // items above them.
+  final alone = <(int, int)>[];
   // The unit-price totals of the kept items, until the totals decide.
   var asUnitPrices = <Money?>[];
   // Left edge of the row of the last item, while add-ons below it can still
@@ -124,12 +133,27 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       return totalAt;
     }
 
+    // Subtotal, total and paid all show the same amount, but an item was
+    // missed or misread, so the sum doesn't find it.
+    int repeatedTotalRow() {
+      for (final (at, amount) in alone) {
+        if (at >= 2 &&
+            alone.where((a) => a.$2 == amount).length >= 3 &&
+            priced.take(at).every((p) => p.$1.total.minorUnits < amount)) {
+          return at;
+        }
+      }
+      return -1;
+    }
+
     var totalAt = totalRow(false);
     var unitPrices = false;
     if (totalAt < 0 && priced.any((p) => p.$4 != null)) {
       totalAt = totalRow(true);
       unitPrices = totalAt >= 0;
     }
+    final bySum = totalAt >= 0;
+    if (!bySum) totalAt = repeatedTotalRow();
     final kept = [
       for (final (i, p) in priced.indexed)
         if (totalAt < 0 || i < totalAt) p,
@@ -145,7 +169,7 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
             : line,
     ];
     // Decided by the sum row; otherwise by the labelled totals at the end.
-    asUnitPrices = totalAt >= 0 ? [] : [for (final p in kept) p.$4];
+    asUnitPrices = bySum ? [] : [for (final p in kept) p.$4];
     if (totalAt >= 0) total ??= priced[totalAt].$1.total;
   }
 
@@ -162,6 +186,15 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       case _Field.total:
         total ??= value;
     }
+  }
+
+  double gapToNextPrice(int index) {
+    for (final (row, level, _) in rows.skip(index + 1)) {
+      if (_Token.split(row, currency).any((t) => t.amount != null)) {
+        return level - rows[index].$2;
+      }
+    }
+    return double.infinity;
   }
 
   for (final (index, (row, level, left)) in rows.indexed) {
@@ -234,6 +267,13 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       continue;
     }
     if (!inItems) continue;
+    // Never something to split: "Discount 0.00", "Tax 0.00" (Arabic labels).
+    if (largest.minorUnits == 0) {
+      if (!addOn) itemLeft = null;
+      continue;
+    }
+    // The date and time at the top, or a phone's status bar.
+    if (priced.isEmpty && _clock.hasMatch(row)) continue;
 
     final (line, asUnitPrice) = _item(tokens, amounts, largest, currency);
     final hasQuantity = tokens.any((t) => t.integer != null);
@@ -267,13 +307,19 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
       final gapBelow = index + 1 < rows.length
           ? rows[index + 1].$2 - level
           : double.infinity;
+      // In a cart the item's note and count ("- 2 +") follow right below, so
+      // there the next price has to be far away.
+      final inCart =
+          tokens.any((t) => t.isCurrency) &&
+          rows.skip(index + 1).any((r) => _countOnly.hasMatch(r.$1)) &&
+          gapAbove <= 2.5 * lineHeight &&
+          gapToNextPrice(index) >= 3 * gapAbove;
       final crossedOut =
           previous.description != null &&
           !previousHasQuantity &&
           !hasQuantity &&
           largest.minorUnits > previous.total.minorUnits &&
-          gapAbove <= 2 * lineHeight &&
-          gapBelow >= 2 * gapAbove;
+          (gapAbove <= 2 * lineHeight && gapBelow >= 2 * gapAbove || inCart);
       if (crossedOut) {
         final more = line.description;
         priced.last = (
@@ -290,6 +336,9 @@ ScannedReceipt parseReceipt(List<OcrLine> lines, Currency currency) {
         );
         continue;
       }
+    }
+    if (amounts.length == 1 && !hasQuantity) {
+      alone.add((priced.length, largest.minorUnits));
     }
     priced.add((line, hasQuantity, level, asUnitPrice));
     itemLeft = left;
@@ -361,6 +410,9 @@ final _total = RegExp(r'\btotal\b');
 final _service = RegExp(r'\bservice\b');
 final _delivery = RegExp(r'\bdelivery\b');
 final _discount = RegExp(r'\b(discount|promo\w*|coupon|voucher)\b');
+final _clock = RegExp(r'\b\d{1,2}:\d{2}\b');
+// A cart's count buttons, the icons read as anything: "- 2 +", "W 1 +", "1".
+final _countOnly = RegExp(r'^(\D\s*)?\d{1,2}(\s*\D)?$');
 final _free = RegExp(r'\bfree\b');
 // "1 × UPGRADE", "2x CHEESE": an add-on or option printed under an item.
 final _addOn = RegExp(r'\d\s*[xX×*]\s*[A-Za-z]');
@@ -476,10 +528,9 @@ int _pow10(int n) => n == 0 ? 1 : 10 * _pow10(n - 1);
 /// text, vertical position and left edge, and the median line height.
 (List<(String, double, double)>, double) _rows(List<OcrLine> lines) {
   if (lines.isEmpty) return (const [], 0);
-  final slopes = [for (final l in lines) l.slope]..sort();
-  final slope = slopes[slopes.length ~/ 2];
   final heights = [for (final l in lines) l.height]..sort();
   final lineHeight = heights[heights.length ~/ 2];
+  final slope = _tilt(lines, lineHeight);
   double level(OcrLine l) => l.centerY - slope * l.centerX;
   double mean(List<OcrLine> row) =>
       row.fold<double>(0, (s, l) => s + level(l)) / row.length;
@@ -508,6 +559,30 @@ int _pow10(int n) => n == 0 ? 1 : 10 * _pow10(n - 1);
     ],
     lineHeight,
   );
+}
+
+/// The photo's tilt: of the slopes the lines report, the one at which the
+/// text covers the least height, so that the columns of a row line up. (The
+/// box of a short number often comes back level on a tilted photo, so a
+/// median of the slopes can say 0.)
+double _tilt(List<OcrLine> lines, double lineHeight) {
+  double covered(double slope) {
+    final levels = [for (final l in lines) l.centerY - slope * l.centerX]
+      ..sort();
+    var sum = 0.0;
+    for (var i = 1; i < levels.length; i++) {
+      sum += min(levels[i] - levels[i - 1], lineHeight);
+    }
+    return sum;
+  }
+
+  var best = 0.0;
+  var least = covered(0);
+  for (final slope in {for (final l in lines) l.slope}) {
+    final height = covered(slope);
+    if (height < least) (best, least) = (slope, height);
+  }
+  return best;
 }
 
 class _Token {

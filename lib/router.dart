@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fixer/core/widgets/app_shell.dart';
 import 'package:fixer/features/bill/presentation/split_screen.dart';
 import 'package:fixer/features/history/presentation/history_screen.dart';
@@ -42,11 +44,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ),
                   GoRoute(
                     path: 'scan',
-                    builder: (_, state) => ScanReviewScreen(
-                      receipt:
-                          state.extra as ScannedReceipt? ??
-                          const ScannedReceipt(lines: []),
-                    ),
+                    builder: (_, state) {
+                      final (receipt, photo) =
+                          state.extra as (ScannedReceipt, Uint8List)? ??
+                          (const ScannedReceipt(lines: []), null);
+                      return ScanReviewScreen(receipt: receipt, photo: photo);
+                    },
                   ),
                 ],
               ),
