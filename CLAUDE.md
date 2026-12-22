@@ -35,7 +35,7 @@ Flutter app, Android first, iOS later. Source of truth: `docs/BRIEF.md`, `docs/P
 
 ## Releasing
 - Bump `version:` in `pubspec.yaml` (the name, e.g. `1.0.4+5`; CI sets the build number to 100 + run number so every APK updates the previous one).
-- Push to `main` → `.github/workflows/release.yml` runs tests, builds signed Android APKs (arm64 + universal) and an **unsigned** iOS `.ipa`, and publishes GitHub Release `v<version>-build.<n>`. Watch with `gh run watch` (`C:\Program Files\GitHub CLI\gh.exe`; logged in as Ahmad-Alzaben).
+- Push to `main` → `.github/workflows/release.yml` runs tests, builds signed Android APKs (arm64 + universal) and an **unsigned** iOS `.ipa`, and publishes GitHub Release `v<version>-build.<n>`. When GitHub has no Mac free for the iOS job (it gives up after about 15 minutes), the release goes out with the Android files only. Watch with `gh run watch` (`C:\Program Files\GitHub CLI\gh.exe`; logged in as Ahmad-Alzaben).
 - Signing: upload key at `C:\Users\Asus\.android-keys\fixer-upload.jks`; CI reads it from repo secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`. Local release builds use the owner's git-ignored `android/key.properties`: **never open or print it**.
 - Checking a signature: `apksigner verify --print-certs` (needs `JAVA_HOME` = `C:\Program Files\Android\Android Studio\jbr`; the system `JAVA_HOME` on this PC points to a missing `jre` folder). Expected signer: `CN=Fixer, O=Fixer`.
 

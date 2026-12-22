@@ -148,6 +148,9 @@ jobs:
   release:
     name: GitHub Release
     needs: [android, ios]
+    # The iOS build waits for a GitHub Mac, and sometimes none is free. The
+    # Android files are published anyway, without the .ipa.
+    if: ${{ always() && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,9 +170,13 @@ jobs:
           Fixer $VERSION (build $code), built from ${GITHUB_SHA:0:7}.
 
           **Android**: install \`Fixer-$VERSION-arm64.apk\` on most phones (64-bit ARM), or \`-universal\` if unsure. Signed with the Fixer upload key, so it updates earlier installs.
+          EOF
+          if ls dist/*.ipa > /dev/null 2>&1; then
+            cat >> notes.md <<EOF
 
           **iOS**: \`Fixer-$VERSION-ios-unsigned.ipa\` is not signed. Install it with AltStore or Sideloadly using your Apple ID.
           EOF
+          fi
           gh release create "$tag" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
