@@ -1,6 +1,7 @@
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/money/money.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
+import 'package:fixer/features/outing/domain/outing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -36,7 +37,62 @@ Harness seededHarness() {
       ],
     ),
   );
+  seedOuting(h);
   return h;
+}
+
+/// An outing with a payment to make, one made and a bill without a payer.
+void seedOuting(Harness h) {
+  const long = 'Bartholomew Maximilian Longname-Example';
+  Bill bill(String id, String total, {String? paidBy, required int hour}) =>
+      Bill(
+        id: id,
+        title: '$id with a rather long name as well',
+        currency: Currency.jod,
+        createdAt: DateTime(2026, 11, 21, hour),
+        outingId: 'out',
+        paidBy: paidBy,
+        people: [
+          Person(id: '$id-a', name: 'Ahmad', memberId: 'a', isMe: true),
+          Person(id: '$id-b', name: long, memberId: 'b'),
+          Person(id: '$id-c', name: 'Sara', memberId: 'c'),
+        ],
+        sharedItems: [
+          SharedItem(
+            id: '$id-i',
+            price: jod(total),
+            shares: {'$id-a': 1, '$id-b': 1, '$id-c': 1},
+          ),
+        ],
+      );
+  h.bills.save(bill('Lunch', '99999.999', paidBy: 'Lunch-b', hour: 13));
+  h.bills.save(bill('Coffee', '12', hour: 15));
+  h.outings.save(
+    Outing(
+      id: 'out',
+      title: 'Weekend in Aqaba with everyone',
+      createdAt: DateTime(2026, 11, 21),
+    ),
+  );
+  h.outings.addPayment(
+    'out',
+    OutingPayment(
+      id: 'pay',
+      from: 'c',
+      fromName: 'Sara',
+      to: 'b',
+      toName: long,
+      amount: jod('33333.333'),
+      paidAt: DateTime(2026, 11, 22),
+    ),
+  );
+}
+
+Future<void> openOuting(WidgetTester tester) async {
+  await openTab(tester, 'History');
+  await scrollTo(tester, find.text('Weekend in Aqaba with everyone'));
+  await tester.tap(find.text('Weekend in Aqaba with everyone'));
+  await tester.pumpAndSettle();
 }
 
 /// Puts a bill with people, prices and fees into the editor.
@@ -74,6 +130,16 @@ final screens = <String, Future<void> Function(WidgetTester)>{
     await t.pumpAndSettle();
   },
   'History': (t) => openTab(t, 'History'),
+  'Outing (top)': openOuting,
+  'Outing (bottom)': (t) async {
+    await openOuting(t);
+    await scrollTo(t, find.text('HOW IT ADDS UP'));
+  },
+  'Split (in an outing)': (t) async {
+    await openOuting(t);
+    await t.tap(find.textContaining('Who paid Coffee'));
+    await t.pumpAndSettle();
+  },
   'Reports': (t) => openTab(t, 'Reports'),
   'Settings': (t) => openTab(t, 'Settings'),
   'Templates': (t) async {

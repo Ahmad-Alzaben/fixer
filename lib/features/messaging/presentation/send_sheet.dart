@@ -18,26 +18,52 @@ Future<void> showSendSheet(
   required Bill bill,
   required BillCalculation calculation,
   required Person person,
-}) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) =>
-        _SendSheet(bill: bill, calculation: calculation, person: person),
-  );
-}
+}) => _showSheet(
+  context,
+  _SendSheet(
+    name: person.name,
+    phone: person.phone,
+    render: (template, now) => template.render(
+      messageValues(
+        bill: bill,
+        calculation: calculation,
+        person: person,
+        date: bill.createdAt ?? now,
+      ),
+    ),
+  ),
+);
+
+/// The same sheet with a ready-made [text] instead of a template.
+Future<void> showSendTextSheet(
+  BuildContext context, {
+  required String name,
+  required String? phone,
+  required String text,
+}) => _showSheet(context, _SendSheet(name: name, phone: phone, text: text));
+
+Future<void> _showSheet(BuildContext context, _SendSheet sheet) =>
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => sheet,
+    );
 
 class _SendSheet extends ConsumerStatefulWidget {
   const _SendSheet({
-    required this.bill,
-    required this.calculation,
-    required this.person,
-  });
+    required this.name,
+    required this.phone,
+    this.text,
+    this.render,
+  }) : assert((text == null) != (render == null));
 
-  final Bill bill;
-  final BillCalculation calculation;
-  final Person person;
+  final String name;
+  final String? phone;
+
+  /// The message, or null to fill in a template with [render].
+  final String? text;
+  final String Function(MessageTemplate template, DateTime now)? render;
 
   @override
   ConsumerState<_SendSheet> createState() => _SendSheetState();
@@ -55,6 +81,10 @@ class _SendSheetState extends ConsumerState<_SendSheet> {
   @override
   void initState() {
     super.initState();
+    if (widget.text case final text?) {
+      _message.text = text;
+      return;
+    }
     _apply(MessageTemplate.builtIn);
     // Show the SAVED default as soon as templates load (usually at once).
     // Always use the stored template, never the built-in constant: the user
@@ -73,14 +103,7 @@ class _SendSheetState extends ConsumerState<_SendSheet> {
   /// Replaces the message with [template] filled in for this person.
   void _apply(MessageTemplate template) {
     _templateId = template.id;
-    _message.text = template.render(
-      messageValues(
-        bill: widget.bill,
-        calculation: widget.calculation,
-        person: widget.person,
-        date: widget.bill.createdAt ?? ref.read(clockProvider)(),
-      ),
-    );
+    _message.text = widget.render!(template, ref.read(clockProvider)());
   }
 
   @override
@@ -105,7 +128,7 @@ class _SendSheetState extends ConsumerState<_SendSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final phone = widget.person.phone;
+    final phone = widget.phone;
     final countryCode = ref.watch(preferencesProvider).countryCode;
     final digits = phone == null
         ? null
@@ -121,10 +144,7 @@ class _SendSheetState extends ConsumerState<_SendSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Send to ${widget.person.name}',
-            style: theme.textTheme.titleLarge,
-          ),
+          Text('Send to ${widget.name}', style: theme.textTheme.titleLarge),
           const SizedBox(height: Gap.xs),
           Text(
             phone ?? 'No number saved: you will pick the chat.',

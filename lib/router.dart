@@ -6,6 +6,7 @@ import 'package:fixer/features/history/presentation/history_screen.dart';
 import 'package:fixer/features/messaging/domain/message_template.dart';
 import 'package:fixer/features/messaging/presentation/template_editor_screen.dart';
 import 'package:fixer/features/messaging/presentation/templates_screen.dart';
+import 'package:fixer/features/outing/presentation/outing_screen.dart';
 import 'package:fixer/features/reports/presentation/reports_screen.dart';
 import 'package:fixer/features/results/presentation/results_screen.dart';
 import 'package:fixer/features/scan/domain/receipt_parser.dart';
@@ -19,6 +20,7 @@ abstract final class Routes {
   static const results = '/split/results';
   static const scanReview = '/split/scan';
   static const history = '/history';
+  static String outing(String id) => '/history/outing/$id';
   static const reports = '/reports';
   static const settings = '/settings';
   static const templates = '/settings/templates';
@@ -60,6 +62,13 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: Routes.history,
                 builder: (_, _) => const HistoryScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'outing/:id',
+                    builder: (_, state) =>
+                        OutingScreen(outingId: state.pathParameters['id']!),
+                  ),
+                ],
               ),
             ],
           ),

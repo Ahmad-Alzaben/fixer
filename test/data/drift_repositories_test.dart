@@ -108,6 +108,7 @@ void main() {
     // A realistic schema-3 database: no tax columns, user_version 3.
     final current = AppDatabase(NativeDatabase(file));
     await DriftBillRepository(current, clock: () => now).save(sampleBill());
+    await dropSchema6(current);
     await current.customStatement('ALTER TABLE bills DROP COLUMN tax_mode');
     await current.customStatement('ALTER TABLE bills DROP COLUMN tax_rate');
     await current.customStatement('DROP TABLE shared_item_shares');
@@ -133,6 +134,7 @@ void main() {
       // schema-2 database: no split_mode column, user_version 2.
       final current = AppDatabase(NativeDatabase(file));
       await DriftBillRepository(current, clock: () => now).save(sampleBill());
+      await dropSchema6(current);
       await current.customStatement('ALTER TABLE bills DROP COLUMN split_mode');
       await current.customStatement('ALTER TABLE bills DROP COLUMN tax_mode');
       await current.customStatement('ALTER TABLE bills DROP COLUMN tax_rate');
@@ -205,6 +207,7 @@ void main() {
     // A realistic schema-4 database: no shared item tables, user_version 4.
     final current = AppDatabase(NativeDatabase(file));
     await DriftBillRepository(current, clock: () => now).save(sampleBill());
+    await dropSchema6(current);
     await current.customStatement('DROP TABLE shared_item_shares');
     await current.customStatement('DROP TABLE shared_items');
     await current.customStatement('PRAGMA user_version = 4');

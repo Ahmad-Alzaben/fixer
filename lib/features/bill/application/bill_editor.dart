@@ -2,9 +2,11 @@ import 'package:fixer/core/clock.dart';
 import 'package:fixer/core/ids.dart';
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/money/money.dart';
+import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/bill/domain/bill_calculation.dart';
 import 'package:fixer/features/bill/domain/bill_calculator.dart';
+import 'package:fixer/features/outing/domain/outing_people.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -72,16 +74,19 @@ class BillEditor extends Notifier<Bill> {
   void open(Bill bill) => state = bill;
 
   /// Start a new bill with the same people, items, fees and tags.
-  /// Every id is new so the copy is saved as a separate bill.
+  /// Every id is new so the copy is saved as a separate bill. In an outing
+  /// the copy stays with the same friends, but who paid is asked again.
   void duplicate(Bill bill) {
     final newIds = {for (final p in bill.people) p.id: _newId()};
     state = bill.copyWith(
       id: _newId(),
       createdAt: _now,
+      paidBy: () => null,
       people: [
         for (final p in bill.people)
           p.copyWith(
             id: newIds[p.id],
+            memberId: bill.outingId == null ? null : () => p.memberKey,
             items: [for (final i in p.items) i.copyWith(id: _newId())],
           ),
       ],
@@ -96,6 +101,54 @@ class BillEditor extends Notifier<Bill> {
           ),
       ],
     );
+  }
+
+  // Outing ------------------------------------------------------------------
+
+  /// Puts the bill in an outing, recognising friends who are already on its
+  /// other bills, or takes it out (null).
+  void setOuting(String? outingId) {
+    state = state.copyWith(
+      outingId: () => outingId,
+      paidBy: outingId == null ? () => null : null,
+    );
+    _linkToOuting();
+  }
+
+  /// Starts a new bill in an outing with the people and currency of its
+  /// latest bill. [bills] are the outing's bills.
+  void startInOuting(String outingId, List<Bill> bills) {
+    final last = bills.isEmpty ? null : oldestFirst(bills).last;
+    state = _newBill().copyWith(
+      outingId: () => outingId,
+      currency: last?.currency,
+      people: [
+        for (final p in last?.people ?? const <Person>[])
+          p.copyWith(
+            id: _newId(),
+            memberId: () => p.memberKey,
+            items: const [],
+          ),
+      ],
+    );
+  }
+
+  /// Marks who paid the bill; choosing the same person again clears it.
+  void togglePaidBy(String personId) => state = state.copyWith(
+    paidBy: () => state.paidBy == personId ? null : personId,
+  );
+
+  /// Friends on the other bills of this bill's outing. Whoever edits a bill
+  /// in an outing must be watching [savedBillsProvider] (the Split screen
+  /// does), so the bills are loaded.
+  List<OutingMember> _otherMembers() => outingMembers([
+    for (final b in ref.read(savedBillsProvider).value ?? const <Bill>[])
+      if (b.outingId == state.outingId && b.id != state.id) b,
+  ]);
+
+  void _linkToOuting() {
+    if (state.outingId == null) return;
+    state = state.copyWith(people: linkPeople(state.people, _otherMembers()));
   }
 
   void toggleTag(String tagId) {
@@ -153,13 +206,35 @@ class BillEditor extends Notifier<Bill> {
       contactId: contactId,
     );
     state = state.copyWith(people: [...state.people, person]);
+    _linkToOuting();
     return person.id;
   }
 
+  /// In an outing, a name of a friend who is on another bill but not on this
+  /// one means that friend; any other name is a correction.
   void renamePerson(String personId, String name) {
     final valid = _validName(name);
-    _updatePerson(personId, (p) => p.copyWith(name: valid));
+    final friend = state.outingId == null
+        ? null
+        : memberNamed(
+            valid,
+            _otherMembers(),
+            except: {for (final p in state.people) p.memberKey},
+          );
+    _updatePerson(
+      personId,
+      (p) => p.copyWith(
+        name: valid,
+        memberId: friend == null ? null : () => friend.id,
+      ),
+    );
+    _linkToOuting();
   }
+
+  /// True when [person] is also on another bill of this bill's outing.
+  bool isOnOtherBills(Person person) =>
+      state.outingId != null &&
+      _otherMembers().any((m) => m.id == person.memberKey);
 
   /// Removes a person and returns a callback that puts them back in place.
   /// They leave every shared item; an item nobody shares any more is
@@ -169,8 +244,10 @@ class BillEditor extends Notifier<Bill> {
     if (index < 0) return () {};
     final removed = state.people[index];
     final before = state.sharedItems;
+    final hadPaid = state.paidBy == personId;
     state = state.copyWith(
       people: [...state.people]..removeAt(index),
+      paidBy: hadPaid ? () => null : null,
       sharedItems: [
         for (final i in before)
           if (!i.shares.containsKey(personId))
@@ -201,7 +278,9 @@ class BillEditor extends Notifier<Bill> {
       state = state.copyWith(
         people: people,
         sharedItems: [...restored, ...current.values],
+        paidBy: hadPaid && state.paidBy == null ? () => personId : null,
       );
+      _linkToOuting();
     };
   }
 

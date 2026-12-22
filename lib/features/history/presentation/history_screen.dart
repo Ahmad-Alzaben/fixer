@@ -1,16 +1,17 @@
 import 'package:fixer/core/theme/app_theme.dart';
-import 'package:fixer/core/widgets/fit_amount.dart';
 import 'package:fixer/core/widgets/section_label.dart';
-import 'package:fixer/features/bill/application/bill_editor.dart';
 import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
-import 'package:fixer/router.dart';
+import 'package:fixer/features/history/presentation/bill_tile.dart';
+import 'package:fixer/features/outing/application/outing_providers.dart';
+import 'package:fixer/features/outing/domain/settle_up.dart';
+import 'package:fixer/features/outing/presentation/widgets/outing_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
-/// Saved bills grouped by month, with search and tag filters.
+/// Saved bills grouped by month, with search and tag filters. The bills of an
+/// outing are listed inside it, not on their own.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -32,9 +33,18 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         bill.people.any((p) => p.name.toLowerCase().contains(q));
   }
 
+  /// An outing shows up when one of its bills does, or by its own name.
+  bool _matchesOuting(OutingSummary outing) =>
+      outing.bills.any(_matches) ||
+      (_selectedTags.isEmpty &&
+          outing.outing.title.toLowerCase().contains(
+            _query.trim().toLowerCase(),
+          ));
+
   @override
   Widget build(BuildContext context) {
     final bills = ref.watch(savedBillsProvider);
+    final outings = ref.watch(outingSummariesProvider);
     final tags = ref.watch(tagsProvider).value ?? const <Tag>[];
     final tagNames = {for (final t in tags) t.id: t.name};
 
@@ -44,7 +54,22 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not load history: $e')),
         data: (all) {
-          final visible = all.where(_matches).toList();
+          final visible = <_Entry>[
+            for (final bill in all)
+              if (!outings.containsKey(bill.outingId) && _matches(bill))
+                (
+                  date: bill.createdAt!,
+                  tile: BillTile(bill: bill, tagNames: tagNames),
+                ),
+            for (final outing in outings.values)
+              if (_matchesOuting(outing))
+                (
+                  date:
+                      outing.bills.lastOrNull?.createdAt ??
+                      outing.outing.createdAt,
+                  tile: OutingTile(summary: outing),
+                ),
+          ]..sort((a, b) => b.date.compareTo(a.date));
           return CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
@@ -87,10 +112,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               if (visible.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
-                  child: _EmptyHistory(filtered: all.isNotEmpty),
+                  child: _EmptyHistory(
+                    filtered: all.isNotEmpty || outings.isNotEmpty,
+                  ),
                 )
               else
-                ..._monthSections(visible, tagNames),
+                ..._monthSections(visible),
             ],
           );
         },
@@ -98,12 +125,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     );
   }
 
-  List<Widget> _monthSections(List<Bill> bills, Map<String, String> tagNames) {
+  List<Widget> _monthSections(List<_Entry> entries) {
     final monthFormat = DateFormat('MMMM yyyy', 'en_US');
     final sections = <Widget>[];
     String? currentMonth;
-    for (final bill in bills) {
-      final month = monthFormat.format(bill.createdAt!);
+    for (final entry in entries) {
+      final month = monthFormat.format(entry.date);
       if (month != currentMonth) {
         currentMonth = month;
         sections.add(
@@ -119,7 +146,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.s),
-            child: _BillTile(bill: bill, tagNames: tagNames),
+            child: entry.tile,
           ),
         ),
       );
@@ -128,6 +155,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     return sections;
   }
 }
+
+/// A bill or an outing, placed by its date.
+typedef _Entry = ({DateTime date, Widget tile});
 
 class _EmptyHistory extends StatelessWidget {
   const _EmptyHistory({required this.filtered});
@@ -156,115 +186,5 @@ class _EmptyHistory extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-enum _BillAction { duplicate, delete }
-
-class _BillTile extends ConsumerWidget {
-  const _BillTile({required this.bill, required this.tagNames});
-
-  final Bill bill;
-  final Map<String, String> tagNames;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final total = ref.read(billCalculatorProvider).calculate(bill).total;
-    final title = bill.title ?? 'Untitled bill';
-    final details = [
-      DateFormat('d MMM', 'en_US').format(bill.createdAt!),
-      '${bill.people.length} ${bill.people.length == 1 ? 'person' : 'people'}',
-      for (final id in bill.tagIds)
-        if (tagNames[id] != null) tagNames[id]!,
-    ].join(' · ');
-
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () {
-          ref.read(billEditorProvider.notifier).open(bill);
-          context.go(Routes.split);
-        },
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.xs, Gap.m),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: bill.title == null
-                            ? theme.colorScheme.onSurfaceVariant
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      details,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: Gap.s),
-              FitAmount(total.toString(), style: theme.textTheme.amount),
-              PopupMenuButton<_BillAction>(
-                tooltip: 'Options for $title',
-                onSelected: (action) => _onAction(context, ref, action),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: _BillAction.duplicate,
-                    child: Text('Duplicate'),
-                  ),
-                  PopupMenuItem(
-                    value: _BillAction.delete,
-                    child: Text('Delete'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _onAction(
-    BuildContext context,
-    WidgetRef ref,
-    _BillAction action,
-  ) async {
-    final editor = ref.read(billEditorProvider.notifier);
-    switch (action) {
-      case _BillAction.duplicate:
-        editor.duplicate(bill);
-        context.go(Routes.split);
-      case _BillAction.delete:
-        final repo = ref.read(billRepositoryProvider);
-        // Don't let auto-save bring back the bill being edited.
-        if (ref.read(billEditorProvider).id == bill.id) editor.reset();
-        final messenger = ScaffoldMessenger.of(context);
-        await repo.delete(bill.id);
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text('${bill.title ?? 'Bill'} deleted'),
-              action: SnackBarAction(
-                label: 'Undo',
-                onPressed: () => repo.restore(bill.id),
-              ),
-            ),
-          );
-    }
   }
 }

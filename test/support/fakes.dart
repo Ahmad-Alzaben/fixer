@@ -4,6 +4,8 @@ import 'package:fixer/features/bill/application/repositories.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/messaging/application/template_repository.dart';
 import 'package:fixer/features/messaging/domain/message_template.dart';
+import 'package:fixer/features/outing/application/outing_repository.dart';
+import 'package:fixer/features/outing/domain/outing.dart';
 
 /// In-memory [BillRepository] for application and widget tests.
 class FakeBillRepository implements BillRepository {
@@ -46,6 +48,69 @@ class FakeBillRepository implements BillRepository {
   Future<void> restore(String id) async {
     deleted.remove(id);
     _changes.add(null);
+  }
+}
+
+class FakeOutingRepository implements OutingRepository {
+  final saved = <String, Outing>{};
+  final deleted = <String>{};
+  final _changes = StreamController<void>.broadcast();
+
+  List<Outing> get _visible => [
+    for (final o in saved.values)
+      if (!deleted.contains(o.id)) o,
+  ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  @override
+  Stream<List<Outing>> watchAll() async* {
+    yield _visible;
+    await for (final _ in _changes.stream) {
+      yield _visible;
+    }
+  }
+
+  void _put(Outing o, List<OutingPayment> payments) {
+    saved[o.id] = Outing(
+      id: o.id,
+      title: o.title,
+      createdAt: o.createdAt,
+      payments: payments,
+    );
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> save(Outing outing) async =>
+      _put(outing, saved[outing.id]?.payments ?? const []);
+
+  @override
+  Future<void> delete(String id) async {
+    deleted.add(id);
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> restore(String id) async {
+    deleted.remove(id);
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> addPayment(String outingId, OutingPayment payment) async {
+    final o = saved[outingId]!;
+    _put(o, [...o.payments, payment]);
+  }
+
+  @override
+  Future<void> removePayment(String paymentId) async {
+    for (final o in saved.values.toList()) {
+      if (o.payments.any((p) => p.id == paymentId)) {
+        _put(o, [
+          for (final p in o.payments)
+            if (p.id != paymentId) p,
+        ]);
+      }
+    }
   }
 }
 

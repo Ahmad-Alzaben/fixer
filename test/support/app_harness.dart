@@ -12,6 +12,7 @@ import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/contacts/contacts_gateway.dart';
 import 'package:fixer/features/messaging/application/message_launcher.dart';
 import 'package:fixer/features/messaging/application/template_repository.dart';
+import 'package:fixer/features/outing/application/outing_providers.dart';
 import 'package:fixer/features/scan/domain/receipt_parser.dart';
 import 'package:fixer/features/scan/receipt_scanner.dart';
 import 'package:fixer/features/settings/application/settings_providers.dart';
@@ -87,7 +88,7 @@ class FakeBackupStore implements BackupStore {
   final restored = <ImportMode>[];
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   Future<Map<String, Object?>> dump() async => data;
@@ -120,6 +121,7 @@ class Harness {
   Harness();
   final share = FakeShareGateway();
   final bills = FakeBillRepository();
+  final outings = FakeOutingRepository();
   final tags = FakeTagRepository();
   final templates = FakeTemplateRepository();
   Map<String, Object> storedSettings = {};
@@ -155,6 +157,7 @@ Future<Harness> pumpApp(
         idGeneratorProvider.overrideWithValue(() => 'id${next++}'),
         clockProvider.overrideWithValue(() => testNow),
         billRepositoryProvider.overrideWithValue(h.bills),
+        outingRepositoryProvider.overrideWithValue(h.outings),
         tagRepositoryProvider.overrideWithValue(h.tags),
         templateRepositoryProvider.overrideWithValue(h.templates),
         contactsGatewayProvider.overrideWithValue(h.contacts),

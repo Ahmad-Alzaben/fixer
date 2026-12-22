@@ -115,7 +115,14 @@ class _PersonMenu extends ConsumerWidget {
       onSelected: (action) async {
         switch (action) {
           case _PersonAction.rename:
-            final name = await _askName(context, person.name);
+            final name = await _askName(
+              context,
+              person.name,
+              helper: editor.isOnOtherBills(person)
+                  ? 'Also on other bills in this outing. For someone else, '
+                        'remove ${person.name} and add the new person.'
+                  : null,
+            );
             if (name != null && name.trim().isNotEmpty) {
               editor.renamePerson(person.id, name);
             }
@@ -144,7 +151,11 @@ class _PersonMenu extends ConsumerWidget {
     );
   }
 
-  Future<String?> _askName(BuildContext context, String current) {
+  Future<String?> _askName(
+    BuildContext context,
+    String current, {
+    String? helper,
+  }) {
     final controller = TextEditingController(text: current);
     return showDialog<String>(
       context: context,
@@ -153,6 +164,7 @@ class _PersonMenu extends ConsumerWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
+          decoration: InputDecoration(helperText: helper, helperMaxLines: 4),
           textCapitalization: TextCapitalization.words,
           onSubmitted: (v) => Navigator.pop(context, v),
         ),

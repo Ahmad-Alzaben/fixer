@@ -32,6 +32,13 @@ class Bills extends Table {
   /// Basis points (1600 = 16%).
   IntColumn get taxRate => integer().withDefault(const Constant(0))();
 
+  /// The outing the bill is part of (schema 6). It may be a deleted one, so
+  /// that undoing the delete brings its bills back.
+  TextColumn get outingId => text().nullable()();
+
+  /// Id of the person who paid (schema 6); null when nobody was chosen.
+  TextColumn get paidBy => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -47,6 +54,10 @@ class People extends Table {
   TextColumn get contactId => text().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  /// Who this is on the other bills of the outing (schema 6), see
+  /// `Person.memberId`.
+  TextColumn get memberId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -119,6 +130,38 @@ class BillTags extends Table {
   Set<Column> get primaryKey => {billId, tagId};
 }
 
+/// Several bills settled together (schema 6).
+@DataClassName('OutingRow')
+class Outings extends Table {
+  TextColumn get id => text()();
+  TextColumn get title => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Money given from one friend to another, marked as paid (schema 6).
+@DataClassName('OutingPaymentRow')
+class OutingPayments extends Table {
+  TextColumn get id => text()();
+  TextColumn get outingId => text().references(Outings, #id)();
+  TextColumn get fromMember => text()();
+  TextColumn get fromName => text()();
+  TextColumn get toMember => text()();
+  TextColumn get toName => text()();
+  IntColumn get amount => integer()();
+  TextColumn get currency => text()();
+  DateTimeColumn get paidAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DataClassName('TemplateRow')
 class MessageTemplates extends Table {
   TextColumn get id => text()();
@@ -154,6 +197,8 @@ const defaultTags = [
     Tags,
     BillTags,
     MessageTemplates,
+    Outings,
+    OutingPayments,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -165,8 +210,10 @@ class AppDatabase extends _$AppDatabase {
   // v1: bills, people, items, tags. v2: message templates.
   // v3: bills.split_mode. v4: bills.tax_mode, bills.tax_rate.
   // v5: shared_items, shared_item_shares.
+  // v6: outings, outing_payments, bills.outing_id, bills.paid_by,
+  // people.member_id.
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -203,6 +250,13 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.createTable(sharedItems);
         await m.createTable(sharedItemShares);
+      }
+      if (from < 6) {
+        await m.addColumn(bills, bills.outingId);
+        await m.addColumn(bills, bills.paidBy);
+        await m.addColumn(people, people.memberId);
+        await m.createTable(outings);
+        await m.createTable(outingPayments);
       }
     },
     beforeOpen: (details) async {

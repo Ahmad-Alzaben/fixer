@@ -23,3 +23,13 @@ AppDatabase openTestDatabase() {
   }
   return AppDatabase(NativeDatabase.memory());
 }
+
+/// Takes away what schema 6 added, for tests that turn a current database
+/// back into an older one.
+Future<void> dropSchema6(AppDatabase db) async {
+  await db.customStatement('DROP TABLE outing_payments');
+  await db.customStatement('DROP TABLE outings');
+  await db.customStatement('ALTER TABLE bills DROP COLUMN outing_id');
+  await db.customStatement('ALTER TABLE bills DROP COLUMN paid_by');
+  await db.customStatement('ALTER TABLE people DROP COLUMN member_id');
+}

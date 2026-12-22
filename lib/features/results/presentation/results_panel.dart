@@ -1,8 +1,8 @@
 import 'package:fixer/core/money/money.dart';
-import 'package:fixer/core/platform/share_gateway.dart';
 import 'package:fixer/core/theme/app_theme.dart';
 import 'package:fixer/core/widgets/fit_amount.dart';
 import 'package:fixer/core/widgets/section_label.dart';
+import 'package:fixer/core/widgets/share_actions.dart';
 import 'package:fixer/features/bill/application/bill_editor.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/bill/domain/bill_calculation.dart';
@@ -46,7 +46,7 @@ class ResultsPanel extends ConsumerWidget {
         ],
         _SummaryCard(calc: calc, splitMode: bill.splitMode),
         const SizedBox(height: Gap.l),
-        _ShareActions(bill: bill, calc: calc),
+        ShareActions(text: buildResultText(bill, calc), subject: bill.title),
         const SizedBox(height: Gap.l),
         const SectionLabel('Each person pays'),
         const SizedBox(height: Gap.s),
@@ -186,57 +186,6 @@ class _AmountLine extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ShareActions extends ConsumerWidget {
-  const _ShareActions({required this.bill, required this.calc});
-
-  final Bill bill;
-  final BillCalculation calc;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final gateway = ref.read(shareGatewayProvider);
-    final text = buildResultText(bill, calc);
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            icon: const Icon(Icons.copy),
-            label: const Text('Copy'),
-            onPressed: () async {
-              await gateway.copy(text);
-              if (!context.mounted) return;
-              ScaffoldMessenger.of(context)
-                ..hideCurrentSnackBar()
-                ..showSnackBar(const SnackBar(content: Text('Results copied')));
-            },
-          ),
-        ),
-        const SizedBox(width: Gap.m),
-        Expanded(
-          // Builder gives the button's own context, so the share sheet can
-          // be anchored to it (required on iPad).
-          child: Builder(
-            builder: (buttonContext) => FilledButton.icon(
-              icon: const Icon(Icons.share),
-              label: const Text('Share'),
-              onPressed: () {
-                final box = buttonContext.findRenderObject() as RenderBox?;
-                gateway.share(
-                  text,
-                  subject: bill.title,
-                  origin: box == null
-                      ? null
-                      : box.localToGlobal(Offset.zero) & box.size,
-                );
-              },
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

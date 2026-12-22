@@ -55,6 +55,8 @@ class DriftBillRepository implements BillRepository {
               splitMode: Value(bill.splitMode.name),
               taxMode: Value(bill.taxMode.name),
               taxRate: Value(bill.taxRate),
+              outingId: Value(bill.outingId),
+              paidBy: Value(bill.paidBy),
               createdAt: bill.createdAt ?? now,
               updatedAt: now,
               deletedAt: const Value(null),
@@ -135,6 +137,7 @@ class DriftBillRepository implements BillRepository {
               isMe: Value(person.isMe),
               phone: Value(person.phone),
               contactId: Value(person.contactId),
+              memberId: Value(person.memberId),
               updatedAt: now,
               deletedAt: const Value(null),
             ),
@@ -282,6 +285,9 @@ class DriftBillRepository implements BillRepository {
         orElse: () => TaxMode.none,
       ),
       taxRate: row.taxRate,
+      outingId: row.outingId,
+      // Someone not on the bill any more can't have paid it.
+      paidBy: people.any((p) => p.id == row.paidBy) ? row.paidBy : null,
       tagIds: {for (final t in tags) t.tagId},
       sharedItems: [
         for (final i in shared)
@@ -306,6 +312,7 @@ class DriftBillRepository implements BillRepository {
             isMe: p.isMe,
             phone: p.phone,
             contactId: p.contactId,
+            memberId: p.memberId,
             items: [
               for (final i in items.where((i) => i.personId == p.id))
                 BillItem(

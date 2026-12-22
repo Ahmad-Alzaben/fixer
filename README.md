@@ -17,6 +17,7 @@ Flutter app, Android first (iOS-ready structure). Dark, cyberpunk-inspired theme
 - ✅ Bill entry, live totals, results, copy & share, accent colors
 - ✅ History (auto-saved, offline SQLite, sync-ready), search, multiple tags per bill
 - ✅ Add people from contacts; send each person their share via WhatsApp or SMS
+- ✅ Outings: put several bills together, record who paid each, and settle up in as few payments as possible
 - ✅ Monthly report of your own share, by tag, with recent months
 - ✅ Saved message templates (one default), placeholders, live preview
 - ✅ Settings: your name (auto-marks "Me"), default currency, country code, tax rate

@@ -5,11 +5,13 @@ import 'package:fixer/core/money/money.dart';
 import 'package:fixer/data/backup/drift_backup_store.dart';
 import 'package:fixer/data/db/app_database.dart';
 import 'package:fixer/data/repositories/drift_bill_repository.dart';
+import 'package:fixer/data/repositories/drift_outing_repository.dart';
 import 'package:fixer/data/repositories/drift_tag_repository.dart';
 import 'package:fixer/data/repositories/drift_template_repository.dart';
 import 'package:fixer/features/backup/domain/backup.dart';
 import 'package:fixer/features/bill/domain/bill.dart';
 import 'package:fixer/features/messaging/domain/message_template.dart';
+import 'package:fixer/features/outing/domain/outing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/test_database.dart';
@@ -43,6 +45,31 @@ Bill bill(String id, {String title = 'Lunch', Set<String> tags = const {}}) =>
       serviceFee: jod('0.7'),
     );
 
+/// A bill in outing 'out', paid by Ahmad.
+Bill outingBill(String id) => bill(id).copyWith(
+  outingId: () => 'out',
+  paidBy: () => '$id-a',
+  people: [
+    for (final p in bill(id).people) p.copyWith(memberId: () => 'm-${p.name}'),
+  ],
+);
+
+final outing = Outing(
+  id: 'out',
+  title: 'Friday',
+  createdAt: DateTime(2026, 11, 20, 12),
+);
+
+OutingPayment payment(String id) => OutingPayment(
+  id: id,
+  from: 'm-Omar',
+  fromName: 'Omar',
+  to: 'm-Ahmad',
+  toName: 'Ahmad',
+  amount: jod('2'),
+  paidAt: DateTime(2026, 11, 21),
+);
+
 /// One phone: its database and repositories, with a clock to move.
 class Phone {
   Phone() {
@@ -54,6 +81,7 @@ class Phone {
       clock: () => now,
     );
     templates = DriftTemplateRepository(db, clock: () => now);
+    outings = DriftOutingRepository(db, clock: () => now);
     store = DriftBackupStore(db);
   }
 
@@ -61,6 +89,7 @@ class Phone {
   late final DriftBillRepository bills;
   late final DriftTagRepository tags;
   late final DriftTemplateRepository templates;
+  late final DriftOutingRepository outings;
   late final DriftBackupStore store;
   DateTime now = DateTime(2026, 11, 27, 12);
   String name = 'x';
@@ -214,6 +243,82 @@ void main() {
       (t) => t.isDefault,
     );
     expect(defaults.map((t) => t.id), ['t-b']);
+  });
+
+  for (final mode in ImportMode.values) {
+    test('${mode.name}: outings, payers and payments come along', () async {
+      await a.outings.save(outing);
+      await a.outings.addPayment('out', payment('p1'));
+      await a.bills.save(outingBill('b1'));
+
+      await b.store.restore(await a.exported(), mode);
+
+      final loaded = (await b.outings.watchAll().first).single;
+      expect(loaded.title, 'Friday');
+      expect(loaded.payments.single.amount, jod('2'));
+      expect(loaded.payments.single.toName, 'Ahmad');
+      final b1 = (await b.bills.getById('b1'))!;
+      expect(b1.outingId, 'out');
+      expect(b1.paidBy, 'b1-a');
+      expect(b1.people.map((p) => p.memberKey), ['m-Ahmad', 'm-Omar']);
+    });
+
+    test('${mode.name}: a backup from before outings still loads', () async {
+      await a.bills.save(bill('b1', tags: {'tag-food'}));
+      final old = await a.exported();
+      // As written by schema 5: no outing tables or columns.
+      old
+        ..remove('outings')
+        ..remove('outingPayments');
+      for (final row in old['bills']! as List) {
+        (row as Map)
+          ..remove('outingId')
+          ..remove('paidBy');
+      }
+      for (final row in old['people']! as List) {
+        (row as Map).remove('memberId');
+      }
+
+      final result = await b.store.restore(old, mode);
+
+      expect(result.added, 1);
+      final b1 = (await b.bills.getById('b1'))!;
+      expect(b1.outingId, isNull);
+      expect(b1.paidBy, isNull);
+      expect(b1.people.map((p) => p.name), ['Ahmad', 'Omar']);
+    });
+  }
+
+  test('merge: the later change to an outing or payment wins', () async {
+    await a.outings.save(outing);
+    await a.outings.addPayment('out', payment('p1'));
+    await b.restoreFrom(a, ImportMode.merge);
+
+    // Later on A: renamed, one payment taken back, another added.
+    a.now = DateTime(2026, 11, 28);
+    await a.outings.save(outing.copyWith(title: 'Friday night'));
+    await a.outings.removePayment('p1');
+    await a.outings.addPayment('out', payment('p2'));
+    await b.restoreFrom(a, ImportMode.merge);
+    var onB = (await b.outings.watchAll().first).single;
+    expect(onB.title, 'Friday night');
+    expect(onB.payments.map((p) => p.id), ['p2']);
+
+    // Even later on B: the older backup does not undo it.
+    b.now = DateTime(2026, 11, 29);
+    await b.outings.save(outing.copyWith(title: 'Mine'));
+    await b.restoreFrom(a, ImportMode.merge);
+    onB = (await b.outings.watchAll().first).single;
+    expect(onB.title, 'Mine');
+    expect(onB.payments.map((p) => p.id), ['p2']);
+  });
+
+  test('replace: outings only on this phone are gone', () async {
+    await b.outings.save(outing);
+    await b.outings.addPayment('out', payment('p1'));
+    await a.bills.save(bill('b1'));
+    await b.restoreFrom(a, ImportMode.replace);
+    expect(await b.outings.watchAll().first, isEmpty);
   });
 
   test('a damaged backup changes nothing', () async {

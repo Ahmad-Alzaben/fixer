@@ -1,12 +1,14 @@
 import 'package:fixer/core/money/currency.dart';
 import 'package:fixer/core/theme/app_theme.dart';
 import 'package:fixer/features/bill/application/bill_editor.dart';
+import 'package:fixer/features/bill/application/providers.dart';
 import 'package:fixer/features/bill/presentation/widgets/add_person_field.dart';
 import 'package:fixer/features/bill/presentation/widgets/adjustments_card.dart';
 import 'package:fixer/features/bill/presentation/widgets/person_card.dart';
 import 'package:fixer/features/bill/presentation/widgets/shared_items_card.dart';
 import 'package:fixer/features/bill/presentation/widgets/tag_chips.dart';
 import 'package:fixer/features/bill/presentation/widgets/total_bar.dart';
+import 'package:fixer/features/outing/presentation/widgets/outing_card.dart';
 import 'package:fixer/features/results/presentation/results_panel.dart';
 import 'package:fixer/features/scan/domain/receipt_parser.dart';
 import 'package:fixer/features/scan/receipt_scanner.dart';
@@ -52,6 +54,9 @@ class _Editor extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bill = ref.watch(billEditorProvider);
+    // The editor recognises friends from the outing's other bills, so those
+    // have to be loaded while this one is edited.
+    if (bill.outingId != null) ref.listen(savedBillsProvider, (_, _) {});
     // Keyed by bill id so all text fields reset when a new bill starts.
     // Every row has a stable key: the list matches rows by key, so inserting
     // a person doesn't recreate the fields below it (which would drop focus
@@ -65,6 +70,11 @@ class _Editor extends ConsumerWidget {
           key: ValueKey('tags'),
           padding: EdgeInsets.only(top: Gap.s),
           child: TagChips(),
+        ),
+        const Padding(
+          key: ValueKey('outing'),
+          padding: EdgeInsets.only(top: Gap.s),
+          child: OutingCard(),
         ),
         for (final person in bill.people)
           Padding(

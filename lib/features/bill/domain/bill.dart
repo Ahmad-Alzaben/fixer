@@ -66,6 +66,9 @@ class SharedItem {
 
 /// Someone sharing the bill. [isMe] marks the app owner for reports.
 /// [phone] and [contactId] are set when the person was picked from contacts.
+///
+/// A person belongs to one bill. On the bills of an outing, the same friend
+/// is recognised by [memberKey].
 class Person {
   Person({
     required this.id,
@@ -73,6 +76,7 @@ class Person {
     this.isMe = false,
     this.phone,
     this.contactId,
+    this.memberId,
     List<BillItem> items = const [],
   }) : items = List.unmodifiable(items);
 
@@ -81,12 +85,19 @@ class Person {
   final bool isMe;
   final String? phone;
   final String? contactId;
+
+  /// The [memberKey] of this friend on an earlier bill of the same outing;
+  /// null when this is the first bill they are on.
+  final String? memberId;
   final List<BillItem> items;
+
+  String get memberKey => memberId ?? id;
 
   Person copyWith({
     String? id,
     String? name,
     bool? isMe,
+    String? Function()? memberId,
     List<BillItem>? items,
   }) => Person(
     id: id ?? this.id,
@@ -94,6 +105,7 @@ class Person {
     isMe: isMe ?? this.isMe,
     phone: phone,
     contactId: contactId,
+    memberId: memberId != null ? memberId() : this.memberId,
     items: items ?? this.items,
   );
 }
@@ -142,6 +154,8 @@ class Bill {
     this.splitMode = SplitMode.proportional,
     this.taxMode = TaxMode.none,
     this.taxRate = 0,
+    this.outingId,
+    this.paidBy,
     Set<String> tagIds = const {},
     Money? serviceFee,
     Money? deliveryFee,
@@ -182,6 +196,9 @@ class Bill {
         );
       }
     }
+    if (paidBy != null && !personIds.contains(paidBy)) {
+      throw ArgumentError.value(paidBy, 'paidBy', 'is not on the bill');
+    }
     if (this.people.where((p) => p.isMe).length > 1) {
       throw ArgumentError('Only one person can be marked as Me');
     }
@@ -214,8 +231,14 @@ class Bill {
   /// bill is created so later changes to the setting don't alter it.
   final int taxRate;
 
-  /// Nullable fields ([title], [createdAt]) take a function so they can be
-  /// set to null.
+  /// The outing this bill is part of, if any.
+  final String? outingId;
+
+  /// Id of the person who paid the bill; null when nobody was chosen yet.
+  final String? paidBy;
+
+  /// Nullable fields ([title], [createdAt], [outingId], [paidBy]) take a
+  /// function so they can be set to null.
   Bill copyWith({
     String? id,
     Currency? currency,
@@ -227,6 +250,8 @@ class Bill {
     SplitMode? splitMode,
     TaxMode? taxMode,
     int? taxRate,
+    String? Function()? outingId,
+    String? Function()? paidBy,
     Money? serviceFee,
     Money? deliveryFee,
     Money? discount,
@@ -244,6 +269,8 @@ class Bill {
       splitMode: splitMode ?? this.splitMode,
       taxMode: taxMode ?? this.taxMode,
       taxRate: taxRate ?? this.taxRate,
+      outingId: outingId != null ? outingId() : this.outingId,
+      paidBy: paidBy != null ? paidBy() : this.paidBy,
       serviceFee: serviceFee ?? keep(this.serviceFee),
       deliveryFee: deliveryFee ?? keep(this.deliveryFee),
       discount: discount ?? keep(this.discount),
@@ -261,6 +288,14 @@ class Bill {
   /// Worth keeping in history: someone has at least one priced item.
   bool get hasItems =>
       sharedItems.isNotEmpty || people.any((p) => p.items.isNotEmpty);
+
+  /// The person who paid, if chosen.
+  Person? get payer {
+    for (final p in people) {
+      if (p.id == paidBy) return p;
+    }
+    return null;
+  }
 
   Person? get me {
     for (final p in people) {

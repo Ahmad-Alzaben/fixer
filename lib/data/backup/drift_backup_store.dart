@@ -7,10 +7,11 @@ import 'package:fixer/features/backup/domain/backup.dart';
 /// Drift's JSON form (dates as milliseconds since the epoch).
 ///
 /// Merging goes bill by bill: the copy with the later `updatedAt` wins with
-/// all its people and items (saving a bill rewrites them all). Tags and
-/// templates are merged one by one the same way; a new tag or template that
-/// matches one here (same tag name, same template name and text) is taken as
-/// that one, so merging twice adds nothing.
+/// all its people and items (saving a bill rewrites them all). Outings, the
+/// payments marked in them, tags and templates are merged one by one the
+/// same way; a new tag or template that matches one here (same tag name, same
+/// template name and text) is taken as that one, so merging twice adds
+/// nothing.
 class DriftBackupStore implements BackupStore {
   DriftBackupStore(this._db);
 
@@ -33,6 +34,8 @@ class DriftBackupStore implements BackupStore {
       'tags': json(await _db.select(_db.tags).get()),
       'billTags': json(await _db.select(_db.billTags).get()),
       'messageTemplates': json(await _db.select(_db.messageTemplates).get()),
+      'outings': json(await _db.select(_db.outings).get()),
+      'outingPayments': json(await _db.select(_db.outingPayments).get()),
     };
   });
 
@@ -66,6 +69,8 @@ class DriftBackupStore implements BackupStore {
     await _db.delete(_db.bills).go();
     await _db.delete(_db.tags).go();
     await _db.delete(_db.messageTemplates).go();
+    await _db.delete(_db.outingPayments).go();
+    await _db.delete(_db.outings).go();
 
     await _db.batch((b) {
       b.insertAll(_db.bills, rows.bills);
@@ -76,6 +81,8 @@ class DriftBackupStore implements BackupStore {
       b.insertAll(_db.tags, rows.tags);
       b.insertAll(_db.billTags, rows.billTags);
       b.insertAll(_db.messageTemplates, rows.templates);
+      b.insertAll(_db.outings, rows.outings);
+      b.insertAll(_db.outingPayments, rows.outingPayments);
     });
     await _oneDefaultTemplate(keep: null);
     return ImportResult(
@@ -85,6 +92,7 @@ class DriftBackupStore implements BackupStore {
 
   Future<ImportResult> _merge(_Rows rows) async {
     final tagIds = await _mergeTags(rows.tags);
+    await _mergeOutings(rows);
 
     final local = {for (final b in await _db.select(_db.bills).get()) b.id: b};
     var added = 0, updated = 0, removed = 0;
@@ -140,6 +148,28 @@ class DriftBackupStore implements BackupStore {
       _db.billTags,
     )..where((r) => r.billId.equals(billId))).go();
     await (_db.delete(_db.people)..where((r) => r.billId.equals(billId))).go();
+  }
+
+  Future<void> _mergeOutings(_Rows rows) async {
+    final outings = {
+      for (final o in await _db.select(_db.outings).get()) o.id: o.updatedAt,
+    };
+    final payments = {
+      for (final p in await _db.select(_db.outingPayments).get())
+        p.id: p.updatedAt,
+    };
+    bool isNewer(DateTime theirs, DateTime? mine) =>
+        mine == null || theirs.isAfter(mine);
+    await _db.batch((b) {
+      b.insertAllOnConflictUpdate(
+        _db.outings,
+        rows.outings.where((o) => isNewer(o.updatedAt, outings[o.id])),
+      );
+      b.insertAllOnConflictUpdate(
+        _db.outingPayments,
+        rows.outingPayments.where((p) => isNewer(p.updatedAt, payments[p.id])),
+      );
+    });
   }
 
   /// Returns backup tag id → the tag here with the same name, for tags that
@@ -232,6 +262,8 @@ class _Rows {
     required this.tags,
     required this.billTags,
     required this.templates,
+    required this.outings,
+    required this.outingPayments,
   });
 
   final List<BillRow> bills;
@@ -242,6 +274,8 @@ class _Rows {
   final List<TagRow> tags;
   final List<BillTagRow> billTags;
   final List<TemplateRow> templates;
+  final List<OutingRow> outings;
+  final List<OutingPaymentRow> outingPayments;
 
   static _Rows parse(Map<String, Object?> data) {
     List<T> table<T>(String name, T Function(Map<String, dynamic>) fromJson) {
@@ -269,6 +303,8 @@ class _Rows {
         tags: table('tags', TagRow.fromJson),
         billTags: table('billTags', BillTagRow.fromJson),
         templates: table('messageTemplates', TemplateRow.fromJson),
+        outings: table('outings', OutingRow.fromJson),
+        outingPayments: table('outingPayments', OutingPaymentRow.fromJson),
       );
     } on BackupFormatException {
       rethrow;

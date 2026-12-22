@@ -139,6 +139,26 @@ class $BillsTable extends Bills with TableInfo<$BillsTable, BillRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _outingIdMeta = const VerificationMeta(
+    'outingId',
+  );
+  @override
+  late final GeneratedColumn<String> outingId = GeneratedColumn<String>(
+    'outing_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _paidByMeta = const VerificationMeta('paidBy');
+  @override
+  late final GeneratedColumn<String> paidBy = GeneratedColumn<String>(
+    'paid_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -153,6 +173,8 @@ class $BillsTable extends Bills with TableInfo<$BillsTable, BillRow> {
     splitMode,
     taxMode,
     taxRate,
+    outingId,
+    paidBy,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -252,6 +274,18 @@ class $BillsTable extends Bills with TableInfo<$BillsTable, BillRow> {
         taxRate.isAcceptableOrUnknown(data['tax_rate']!, _taxRateMeta),
       );
     }
+    if (data.containsKey('outing_id')) {
+      context.handle(
+        _outingIdMeta,
+        outingId.isAcceptableOrUnknown(data['outing_id']!, _outingIdMeta),
+      );
+    }
+    if (data.containsKey('paid_by')) {
+      context.handle(
+        _paidByMeta,
+        paidBy.isAcceptableOrUnknown(data['paid_by']!, _paidByMeta),
+      );
+    }
     return context;
   }
 
@@ -309,6 +343,14 @@ class $BillsTable extends Bills with TableInfo<$BillsTable, BillRow> {
         DriftSqlType.int,
         data['${effectivePrefix}tax_rate'],
       )!,
+      outingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}outing_id'],
+      ),
+      paidBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}paid_by'],
+      ),
     );
   }
 
@@ -338,6 +380,13 @@ class BillRow extends DataClass implements Insertable<BillRow> {
 
   /// Basis points (1600 = 16%).
   final int taxRate;
+
+  /// The outing the bill is part of (schema 6). It may be a deleted one, so
+  /// that undoing the delete brings its bills back.
+  final String? outingId;
+
+  /// Id of the person who paid (schema 6); null when nobody was chosen.
+  final String? paidBy;
   const BillRow({
     required this.id,
     this.title,
@@ -351,6 +400,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
     required this.splitMode,
     required this.taxMode,
     required this.taxRate,
+    this.outingId,
+    this.paidBy,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -371,6 +422,12 @@ class BillRow extends DataClass implements Insertable<BillRow> {
     map['split_mode'] = Variable<String>(splitMode);
     map['tax_mode'] = Variable<String>(taxMode);
     map['tax_rate'] = Variable<int>(taxRate);
+    if (!nullToAbsent || outingId != null) {
+      map['outing_id'] = Variable<String>(outingId);
+    }
+    if (!nullToAbsent || paidBy != null) {
+      map['paid_by'] = Variable<String>(paidBy);
+    }
     return map;
   }
 
@@ -392,6 +449,12 @@ class BillRow extends DataClass implements Insertable<BillRow> {
       splitMode: Value(splitMode),
       taxMode: Value(taxMode),
       taxRate: Value(taxRate),
+      outingId: outingId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(outingId),
+      paidBy: paidBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(paidBy),
     );
   }
 
@@ -413,6 +476,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
       splitMode: serializer.fromJson<String>(json['splitMode']),
       taxMode: serializer.fromJson<String>(json['taxMode']),
       taxRate: serializer.fromJson<int>(json['taxRate']),
+      outingId: serializer.fromJson<String?>(json['outingId']),
+      paidBy: serializer.fromJson<String?>(json['paidBy']),
     );
   }
   @override
@@ -431,6 +496,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
       'splitMode': serializer.toJson<String>(splitMode),
       'taxMode': serializer.toJson<String>(taxMode),
       'taxRate': serializer.toJson<int>(taxRate),
+      'outingId': serializer.toJson<String?>(outingId),
+      'paidBy': serializer.toJson<String?>(paidBy),
     };
   }
 
@@ -447,6 +514,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
     String? splitMode,
     String? taxMode,
     int? taxRate,
+    Value<String?> outingId = const Value.absent(),
+    Value<String?> paidBy = const Value.absent(),
   }) => BillRow(
     id: id ?? this.id,
     title: title.present ? title.value : this.title,
@@ -460,6 +529,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
     splitMode: splitMode ?? this.splitMode,
     taxMode: taxMode ?? this.taxMode,
     taxRate: taxRate ?? this.taxRate,
+    outingId: outingId.present ? outingId.value : this.outingId,
+    paidBy: paidBy.present ? paidBy.value : this.paidBy,
   );
   BillRow copyWithCompanion(BillsCompanion data) {
     return BillRow(
@@ -479,6 +550,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
       splitMode: data.splitMode.present ? data.splitMode.value : this.splitMode,
       taxMode: data.taxMode.present ? data.taxMode.value : this.taxMode,
       taxRate: data.taxRate.present ? data.taxRate.value : this.taxRate,
+      outingId: data.outingId.present ? data.outingId.value : this.outingId,
+      paidBy: data.paidBy.present ? data.paidBy.value : this.paidBy,
     );
   }
 
@@ -496,7 +569,9 @@ class BillRow extends DataClass implements Insertable<BillRow> {
           ..write('deletedAt: $deletedAt, ')
           ..write('splitMode: $splitMode, ')
           ..write('taxMode: $taxMode, ')
-          ..write('taxRate: $taxRate')
+          ..write('taxRate: $taxRate, ')
+          ..write('outingId: $outingId, ')
+          ..write('paidBy: $paidBy')
           ..write(')'))
         .toString();
   }
@@ -515,6 +590,8 @@ class BillRow extends DataClass implements Insertable<BillRow> {
     splitMode,
     taxMode,
     taxRate,
+    outingId,
+    paidBy,
   );
   @override
   bool operator ==(Object other) =>
@@ -531,7 +608,9 @@ class BillRow extends DataClass implements Insertable<BillRow> {
           other.deletedAt == this.deletedAt &&
           other.splitMode == this.splitMode &&
           other.taxMode == this.taxMode &&
-          other.taxRate == this.taxRate);
+          other.taxRate == this.taxRate &&
+          other.outingId == this.outingId &&
+          other.paidBy == this.paidBy);
 }
 
 class BillsCompanion extends UpdateCompanion<BillRow> {
@@ -547,6 +626,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
   final Value<String> splitMode;
   final Value<String> taxMode;
   final Value<int> taxRate;
+  final Value<String?> outingId;
+  final Value<String?> paidBy;
   final Value<int> rowid;
   const BillsCompanion({
     this.id = const Value.absent(),
@@ -561,6 +642,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
     this.splitMode = const Value.absent(),
     this.taxMode = const Value.absent(),
     this.taxRate = const Value.absent(),
+    this.outingId = const Value.absent(),
+    this.paidBy = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BillsCompanion.insert({
@@ -576,6 +659,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
     this.splitMode = const Value.absent(),
     this.taxMode = const Value.absent(),
     this.taxRate = const Value.absent(),
+    this.outingId = const Value.absent(),
+    this.paidBy = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        currency = Value(currency),
@@ -597,6 +682,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
     Expression<String>? splitMode,
     Expression<String>? taxMode,
     Expression<int>? taxRate,
+    Expression<String>? outingId,
+    Expression<String>? paidBy,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -612,6 +699,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
       if (splitMode != null) 'split_mode': splitMode,
       if (taxMode != null) 'tax_mode': taxMode,
       if (taxRate != null) 'tax_rate': taxRate,
+      if (outingId != null) 'outing_id': outingId,
+      if (paidBy != null) 'paid_by': paidBy,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -629,6 +718,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
     Value<String>? splitMode,
     Value<String>? taxMode,
     Value<int>? taxRate,
+    Value<String?>? outingId,
+    Value<String?>? paidBy,
     Value<int>? rowid,
   }) {
     return BillsCompanion(
@@ -644,6 +735,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
       splitMode: splitMode ?? this.splitMode,
       taxMode: taxMode ?? this.taxMode,
       taxRate: taxRate ?? this.taxRate,
+      outingId: outingId ?? this.outingId,
+      paidBy: paidBy ?? this.paidBy,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -687,6 +780,12 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
     if (taxRate.present) {
       map['tax_rate'] = Variable<int>(taxRate.value);
     }
+    if (outingId.present) {
+      map['outing_id'] = Variable<String>(outingId.value);
+    }
+    if (paidBy.present) {
+      map['paid_by'] = Variable<String>(paidBy.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -708,6 +807,8 @@ class BillsCompanion extends UpdateCompanion<BillRow> {
           ..write('splitMode: $splitMode, ')
           ..write('taxMode: $taxMode, ')
           ..write('taxRate: $taxRate, ')
+          ..write('outingId: $outingId, ')
+          ..write('paidBy: $paidBy, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -815,6 +916,17 @@ class $PeopleTable extends People with TableInfo<$PeopleTable, PersonRow> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _memberIdMeta = const VerificationMeta(
+    'memberId',
+  );
+  @override
+  late final GeneratedColumn<String> memberId = GeneratedColumn<String>(
+    'member_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -826,6 +938,7 @@ class $PeopleTable extends People with TableInfo<$PeopleTable, PersonRow> {
     contactId,
     updatedAt,
     deletedAt,
+    memberId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -900,6 +1013,12 @@ class $PeopleTable extends People with TableInfo<$PeopleTable, PersonRow> {
         deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
       );
     }
+    if (data.containsKey('member_id')) {
+      context.handle(
+        _memberIdMeta,
+        memberId.isAcceptableOrUnknown(data['member_id']!, _memberIdMeta),
+      );
+    }
     return context;
   }
 
@@ -945,6 +1064,10 @@ class $PeopleTable extends People with TableInfo<$PeopleTable, PersonRow> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}deleted_at'],
       ),
+      memberId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}member_id'],
+      ),
     );
   }
 
@@ -964,6 +1087,10 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
   final String? contactId;
   final DateTime updatedAt;
   final DateTime? deletedAt;
+
+  /// Who this is on the other bills of the outing (schema 6), see
+  /// `Person.memberId`.
+  final String? memberId;
   const PersonRow({
     required this.id,
     required this.billId,
@@ -974,6 +1101,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
     this.contactId,
     required this.updatedAt,
     this.deletedAt,
+    this.memberId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -992,6 +1120,9 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
     map['updated_at'] = Variable<DateTime>(updatedAt);
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    if (!nullToAbsent || memberId != null) {
+      map['member_id'] = Variable<String>(memberId);
     }
     return map;
   }
@@ -1013,6 +1144,9 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
+      memberId: memberId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(memberId),
     );
   }
 
@@ -1031,6 +1165,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
       contactId: serializer.fromJson<String?>(json['contactId']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      memberId: serializer.fromJson<String?>(json['memberId']),
     );
   }
   @override
@@ -1046,6 +1181,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
       'contactId': serializer.toJson<String?>(contactId),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'memberId': serializer.toJson<String?>(memberId),
     };
   }
 
@@ -1059,6 +1195,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
     Value<String?> contactId = const Value.absent(),
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
+    Value<String?> memberId = const Value.absent(),
   }) => PersonRow(
     id: id ?? this.id,
     billId: billId ?? this.billId,
@@ -1069,6 +1206,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
     contactId: contactId.present ? contactId.value : this.contactId,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    memberId: memberId.present ? memberId.value : this.memberId,
   );
   PersonRow copyWithCompanion(PeopleCompanion data) {
     return PersonRow(
@@ -1081,6 +1219,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
       contactId: data.contactId.present ? data.contactId.value : this.contactId,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      memberId: data.memberId.present ? data.memberId.value : this.memberId,
     );
   }
 
@@ -1095,7 +1234,8 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
           ..write('phone: $phone, ')
           ..write('contactId: $contactId, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('memberId: $memberId')
           ..write(')'))
         .toString();
   }
@@ -1111,6 +1251,7 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
     contactId,
     updatedAt,
     deletedAt,
+    memberId,
   );
   @override
   bool operator ==(Object other) =>
@@ -1124,7 +1265,8 @@ class PersonRow extends DataClass implements Insertable<PersonRow> {
           other.phone == this.phone &&
           other.contactId == this.contactId &&
           other.updatedAt == this.updatedAt &&
-          other.deletedAt == this.deletedAt);
+          other.deletedAt == this.deletedAt &&
+          other.memberId == this.memberId);
 }
 
 class PeopleCompanion extends UpdateCompanion<PersonRow> {
@@ -1137,6 +1279,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
   final Value<String?> contactId;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
+  final Value<String?> memberId;
   final Value<int> rowid;
   const PeopleCompanion({
     this.id = const Value.absent(),
@@ -1148,6 +1291,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
     this.contactId = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
+    this.memberId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PeopleCompanion.insert({
@@ -1160,6 +1304,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
     this.contactId = const Value.absent(),
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
+    this.memberId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        billId = Value(billId),
@@ -1176,6 +1321,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
     Expression<String>? contactId,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
+    Expression<String>? memberId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1188,6 +1334,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
       if (contactId != null) 'contact_id': contactId,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
+      if (memberId != null) 'member_id': memberId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1202,6 +1349,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
     Value<String?>? contactId,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
+    Value<String?>? memberId,
     Value<int>? rowid,
   }) {
     return PeopleCompanion(
@@ -1214,6 +1362,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
       contactId: contactId ?? this.contactId,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
+      memberId: memberId ?? this.memberId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1248,6 +1397,9 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
     if (deletedAt.present) {
       map['deleted_at'] = Variable<DateTime>(deletedAt.value);
     }
+    if (memberId.present) {
+      map['member_id'] = Variable<String>(memberId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1266,6 +1418,7 @@ class PeopleCompanion extends UpdateCompanion<PersonRow> {
           ..write('contactId: $contactId, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
+          ..write('memberId: $memberId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3815,6 +3968,1023 @@ class MessageTemplatesCompanion extends UpdateCompanion<TemplateRow> {
   }
 }
 
+class $OutingsTable extends Outings with TableInfo<$OutingsTable, OutingRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OutingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    createdAt,
+    updatedAt,
+    deletedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'outings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OutingRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OutingRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OutingRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+    );
+  }
+
+  @override
+  $OutingsTable createAlias(String alias) {
+    return $OutingsTable(attachedDatabase, alias);
+  }
+}
+
+class OutingRow extends DataClass implements Insertable<OutingRow> {
+  final String id;
+  final String title;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  const OutingRow({
+    required this.id,
+    required this.title,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['title'] = Variable<String>(title);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    return map;
+  }
+
+  OutingsCompanion toCompanion(bool nullToAbsent) {
+    return OutingsCompanion(
+      id: Value(id),
+      title: Value(title),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+    );
+  }
+
+  factory OutingRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OutingRow(
+      id: serializer.fromJson<String>(json['id']),
+      title: serializer.fromJson<String>(json['title']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'title': serializer.toJson<String>(title),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+    };
+  }
+
+  OutingRow copyWith({
+    String? id,
+    String? title,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+  }) => OutingRow(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+  );
+  OutingRow copyWithCompanion(OutingsCompanion data) {
+    return OutingRow(
+      id: data.id.present ? data.id.value : this.id,
+      title: data.title.present ? data.title.value : this.title,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutingRow(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, title, createdAt, updatedAt, deletedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OutingRow &&
+          other.id == this.id &&
+          other.title == this.title &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt);
+}
+
+class OutingsCompanion extends UpdateCompanion<OutingRow> {
+  final Value<String> id;
+  final Value<String> title;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<int> rowid;
+  const OutingsCompanion({
+    this.id = const Value.absent(),
+    this.title = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OutingsCompanion.insert({
+    required String id,
+    required String title,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       title = Value(title),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<OutingRow> custom({
+    Expression<String>? id,
+    Expression<String>? title,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (title != null) 'title': title,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OutingsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? title,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return OutingsCompanion(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutingsCompanion(')
+          ..write('id: $id, ')
+          ..write('title: $title, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $OutingPaymentsTable extends OutingPayments
+    with TableInfo<$OutingPaymentsTable, OutingPaymentRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OutingPaymentsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _outingIdMeta = const VerificationMeta(
+    'outingId',
+  );
+  @override
+  late final GeneratedColumn<String> outingId = GeneratedColumn<String>(
+    'outing_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES outings (id)',
+    ),
+  );
+  static const VerificationMeta _fromMemberMeta = const VerificationMeta(
+    'fromMember',
+  );
+  @override
+  late final GeneratedColumn<String> fromMember = GeneratedColumn<String>(
+    'from_member',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fromNameMeta = const VerificationMeta(
+    'fromName',
+  );
+  @override
+  late final GeneratedColumn<String> fromName = GeneratedColumn<String>(
+    'from_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toMemberMeta = const VerificationMeta(
+    'toMember',
+  );
+  @override
+  late final GeneratedColumn<String> toMember = GeneratedColumn<String>(
+    'to_member',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _toNameMeta = const VerificationMeta('toName');
+  @override
+  late final GeneratedColumn<String> toName = GeneratedColumn<String>(
+    'to_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<int> amount = GeneratedColumn<int>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _currencyMeta = const VerificationMeta(
+    'currency',
+  );
+  @override
+  late final GeneratedColumn<String> currency = GeneratedColumn<String>(
+    'currency',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _paidAtMeta = const VerificationMeta('paidAt');
+  @override
+  late final GeneratedColumn<DateTime> paidAt = GeneratedColumn<DateTime>(
+    'paid_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    outingId,
+    fromMember,
+    fromName,
+    toMember,
+    toName,
+    amount,
+    currency,
+    paidAt,
+    updatedAt,
+    deletedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'outing_payments';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OutingPaymentRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('outing_id')) {
+      context.handle(
+        _outingIdMeta,
+        outingId.isAcceptableOrUnknown(data['outing_id']!, _outingIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_outingIdMeta);
+    }
+    if (data.containsKey('from_member')) {
+      context.handle(
+        _fromMemberMeta,
+        fromMember.isAcceptableOrUnknown(data['from_member']!, _fromMemberMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fromMemberMeta);
+    }
+    if (data.containsKey('from_name')) {
+      context.handle(
+        _fromNameMeta,
+        fromName.isAcceptableOrUnknown(data['from_name']!, _fromNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_fromNameMeta);
+    }
+    if (data.containsKey('to_member')) {
+      context.handle(
+        _toMemberMeta,
+        toMember.isAcceptableOrUnknown(data['to_member']!, _toMemberMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_toMemberMeta);
+    }
+    if (data.containsKey('to_name')) {
+      context.handle(
+        _toNameMeta,
+        toName.isAcceptableOrUnknown(data['to_name']!, _toNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_toNameMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('currency')) {
+      context.handle(
+        _currencyMeta,
+        currency.isAcceptableOrUnknown(data['currency']!, _currencyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_currencyMeta);
+    }
+    if (data.containsKey('paid_at')) {
+      context.handle(
+        _paidAtMeta,
+        paidAt.isAcceptableOrUnknown(data['paid_at']!, _paidAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_paidAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  OutingPaymentRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OutingPaymentRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      outingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}outing_id'],
+      )!,
+      fromMember: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}from_member'],
+      )!,
+      fromName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}from_name'],
+      )!,
+      toMember: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}to_member'],
+      )!,
+      toName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}to_name'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount'],
+      )!,
+      currency: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}currency'],
+      )!,
+      paidAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}paid_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+    );
+  }
+
+  @override
+  $OutingPaymentsTable createAlias(String alias) {
+    return $OutingPaymentsTable(attachedDatabase, alias);
+  }
+}
+
+class OutingPaymentRow extends DataClass
+    implements Insertable<OutingPaymentRow> {
+  final String id;
+  final String outingId;
+  final String fromMember;
+  final String fromName;
+  final String toMember;
+  final String toName;
+  final int amount;
+  final String currency;
+  final DateTime paidAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  const OutingPaymentRow({
+    required this.id,
+    required this.outingId,
+    required this.fromMember,
+    required this.fromName,
+    required this.toMember,
+    required this.toName,
+    required this.amount,
+    required this.currency,
+    required this.paidAt,
+    required this.updatedAt,
+    this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['outing_id'] = Variable<String>(outingId);
+    map['from_member'] = Variable<String>(fromMember);
+    map['from_name'] = Variable<String>(fromName);
+    map['to_member'] = Variable<String>(toMember);
+    map['to_name'] = Variable<String>(toName);
+    map['amount'] = Variable<int>(amount);
+    map['currency'] = Variable<String>(currency);
+    map['paid_at'] = Variable<DateTime>(paidAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    return map;
+  }
+
+  OutingPaymentsCompanion toCompanion(bool nullToAbsent) {
+    return OutingPaymentsCompanion(
+      id: Value(id),
+      outingId: Value(outingId),
+      fromMember: Value(fromMember),
+      fromName: Value(fromName),
+      toMember: Value(toMember),
+      toName: Value(toName),
+      amount: Value(amount),
+      currency: Value(currency),
+      paidAt: Value(paidAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+    );
+  }
+
+  factory OutingPaymentRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OutingPaymentRow(
+      id: serializer.fromJson<String>(json['id']),
+      outingId: serializer.fromJson<String>(json['outingId']),
+      fromMember: serializer.fromJson<String>(json['fromMember']),
+      fromName: serializer.fromJson<String>(json['fromName']),
+      toMember: serializer.fromJson<String>(json['toMember']),
+      toName: serializer.fromJson<String>(json['toName']),
+      amount: serializer.fromJson<int>(json['amount']),
+      currency: serializer.fromJson<String>(json['currency']),
+      paidAt: serializer.fromJson<DateTime>(json['paidAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'outingId': serializer.toJson<String>(outingId),
+      'fromMember': serializer.toJson<String>(fromMember),
+      'fromName': serializer.toJson<String>(fromName),
+      'toMember': serializer.toJson<String>(toMember),
+      'toName': serializer.toJson<String>(toName),
+      'amount': serializer.toJson<int>(amount),
+      'currency': serializer.toJson<String>(currency),
+      'paidAt': serializer.toJson<DateTime>(paidAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+    };
+  }
+
+  OutingPaymentRow copyWith({
+    String? id,
+    String? outingId,
+    String? fromMember,
+    String? fromName,
+    String? toMember,
+    String? toName,
+    int? amount,
+    String? currency,
+    DateTime? paidAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+  }) => OutingPaymentRow(
+    id: id ?? this.id,
+    outingId: outingId ?? this.outingId,
+    fromMember: fromMember ?? this.fromMember,
+    fromName: fromName ?? this.fromName,
+    toMember: toMember ?? this.toMember,
+    toName: toName ?? this.toName,
+    amount: amount ?? this.amount,
+    currency: currency ?? this.currency,
+    paidAt: paidAt ?? this.paidAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+  );
+  OutingPaymentRow copyWithCompanion(OutingPaymentsCompanion data) {
+    return OutingPaymentRow(
+      id: data.id.present ? data.id.value : this.id,
+      outingId: data.outingId.present ? data.outingId.value : this.outingId,
+      fromMember: data.fromMember.present
+          ? data.fromMember.value
+          : this.fromMember,
+      fromName: data.fromName.present ? data.fromName.value : this.fromName,
+      toMember: data.toMember.present ? data.toMember.value : this.toMember,
+      toName: data.toName.present ? data.toName.value : this.toName,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      currency: data.currency.present ? data.currency.value : this.currency,
+      paidAt: data.paidAt.present ? data.paidAt.value : this.paidAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutingPaymentRow(')
+          ..write('id: $id, ')
+          ..write('outingId: $outingId, ')
+          ..write('fromMember: $fromMember, ')
+          ..write('fromName: $fromName, ')
+          ..write('toMember: $toMember, ')
+          ..write('toName: $toName, ')
+          ..write('amount: $amount, ')
+          ..write('currency: $currency, ')
+          ..write('paidAt: $paidAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    outingId,
+    fromMember,
+    fromName,
+    toMember,
+    toName,
+    amount,
+    currency,
+    paidAt,
+    updatedAt,
+    deletedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OutingPaymentRow &&
+          other.id == this.id &&
+          other.outingId == this.outingId &&
+          other.fromMember == this.fromMember &&
+          other.fromName == this.fromName &&
+          other.toMember == this.toMember &&
+          other.toName == this.toName &&
+          other.amount == this.amount &&
+          other.currency == this.currency &&
+          other.paidAt == this.paidAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt);
+}
+
+class OutingPaymentsCompanion extends UpdateCompanion<OutingPaymentRow> {
+  final Value<String> id;
+  final Value<String> outingId;
+  final Value<String> fromMember;
+  final Value<String> fromName;
+  final Value<String> toMember;
+  final Value<String> toName;
+  final Value<int> amount;
+  final Value<String> currency;
+  final Value<DateTime> paidAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<int> rowid;
+  const OutingPaymentsCompanion({
+    this.id = const Value.absent(),
+    this.outingId = const Value.absent(),
+    this.fromMember = const Value.absent(),
+    this.fromName = const Value.absent(),
+    this.toMember = const Value.absent(),
+    this.toName = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.currency = const Value.absent(),
+    this.paidAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  OutingPaymentsCompanion.insert({
+    required String id,
+    required String outingId,
+    required String fromMember,
+    required String fromName,
+    required String toMember,
+    required String toName,
+    required int amount,
+    required String currency,
+    required DateTime paidAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       outingId = Value(outingId),
+       fromMember = Value(fromMember),
+       fromName = Value(fromName),
+       toMember = Value(toMember),
+       toName = Value(toName),
+       amount = Value(amount),
+       currency = Value(currency),
+       paidAt = Value(paidAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<OutingPaymentRow> custom({
+    Expression<String>? id,
+    Expression<String>? outingId,
+    Expression<String>? fromMember,
+    Expression<String>? fromName,
+    Expression<String>? toMember,
+    Expression<String>? toName,
+    Expression<int>? amount,
+    Expression<String>? currency,
+    Expression<DateTime>? paidAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (outingId != null) 'outing_id': outingId,
+      if (fromMember != null) 'from_member': fromMember,
+      if (fromName != null) 'from_name': fromName,
+      if (toMember != null) 'to_member': toMember,
+      if (toName != null) 'to_name': toName,
+      if (amount != null) 'amount': amount,
+      if (currency != null) 'currency': currency,
+      if (paidAt != null) 'paid_at': paidAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  OutingPaymentsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? outingId,
+    Value<String>? fromMember,
+    Value<String>? fromName,
+    Value<String>? toMember,
+    Value<String>? toName,
+    Value<int>? amount,
+    Value<String>? currency,
+    Value<DateTime>? paidAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return OutingPaymentsCompanion(
+      id: id ?? this.id,
+      outingId: outingId ?? this.outingId,
+      fromMember: fromMember ?? this.fromMember,
+      fromName: fromName ?? this.fromName,
+      toMember: toMember ?? this.toMember,
+      toName: toName ?? this.toName,
+      amount: amount ?? this.amount,
+      currency: currency ?? this.currency,
+      paidAt: paidAt ?? this.paidAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (outingId.present) {
+      map['outing_id'] = Variable<String>(outingId.value);
+    }
+    if (fromMember.present) {
+      map['from_member'] = Variable<String>(fromMember.value);
+    }
+    if (fromName.present) {
+      map['from_name'] = Variable<String>(fromName.value);
+    }
+    if (toMember.present) {
+      map['to_member'] = Variable<String>(toMember.value);
+    }
+    if (toName.present) {
+      map['to_name'] = Variable<String>(toName.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<int>(amount.value);
+    }
+    if (currency.present) {
+      map['currency'] = Variable<String>(currency.value);
+    }
+    if (paidAt.present) {
+      map['paid_at'] = Variable<DateTime>(paidAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OutingPaymentsCompanion(')
+          ..write('id: $id, ')
+          ..write('outingId: $outingId, ')
+          ..write('fromMember: $fromMember, ')
+          ..write('fromName: $fromName, ')
+          ..write('toMember: $toMember, ')
+          ..write('toName: $toName, ')
+          ..write('amount: $amount, ')
+          ..write('currency: $currency, ')
+          ..write('paidAt: $paidAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3830,6 +5000,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $MessageTemplatesTable messageTemplates = $MessageTemplatesTable(
     this,
   );
+  late final $OutingsTable outings = $OutingsTable(this);
+  late final $OutingPaymentsTable outingPayments = $OutingPaymentsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3843,6 +5015,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tags,
     billTags,
     messageTemplates,
+    outings,
+    outingPayments,
   ];
 }
 
@@ -3860,6 +5034,8 @@ typedef $$BillsTableCreateCompanionBuilder =
       Value<String> splitMode,
       Value<String> taxMode,
       Value<int> taxRate,
+      Value<String?> outingId,
+      Value<String?> paidBy,
       Value<int> rowid,
     });
 typedef $$BillsTableUpdateCompanionBuilder =
@@ -3876,6 +5052,8 @@ typedef $$BillsTableUpdateCompanionBuilder =
       Value<String> splitMode,
       Value<String> taxMode,
       Value<int> taxRate,
+      Value<String?> outingId,
+      Value<String?> paidBy,
       Value<int> rowid,
     });
 
@@ -4043,6 +5221,16 @@ class $$BillsTableFilterComposer extends Composer<_$AppDatabase, $BillsTable> {
 
   ColumnFilters<int> get taxRate => $composableBuilder(
     column: $table.taxRate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get outingId => $composableBuilder(
+    column: $table.outingId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get paidBy => $composableBuilder(
+    column: $table.paidBy,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4240,6 +5428,16 @@ class $$BillsTableOrderingComposer
     column: $table.taxRate,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get outingId => $composableBuilder(
+    column: $table.outingId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get paidBy => $composableBuilder(
+    column: $table.paidBy,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$BillsTableAnnotationComposer
@@ -4290,6 +5488,12 @@ class $$BillsTableAnnotationComposer
 
   GeneratedColumn<int> get taxRate =>
       $composableBuilder(column: $table.taxRate, builder: (column) => column);
+
+  GeneratedColumn<String> get outingId =>
+      $composableBuilder(column: $table.outingId, builder: (column) => column);
+
+  GeneratedColumn<String> get paidBy =>
+      $composableBuilder(column: $table.paidBy, builder: (column) => column);
 
   Expression<T> peopleRefs<T extends Object>(
     Expression<T> Function($$PeopleTableAnnotationComposer a) f,
@@ -4463,6 +5667,8 @@ class $$BillsTableTableManager
                 Value<String> splitMode = const Value.absent(),
                 Value<String> taxMode = const Value.absent(),
                 Value<int> taxRate = const Value.absent(),
+                Value<String?> outingId = const Value.absent(),
+                Value<String?> paidBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BillsCompanion(
                 id: id,
@@ -4477,6 +5683,8 @@ class $$BillsTableTableManager
                 splitMode: splitMode,
                 taxMode: taxMode,
                 taxRate: taxRate,
+                outingId: outingId,
+                paidBy: paidBy,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4493,6 +5701,8 @@ class $$BillsTableTableManager
                 Value<String> splitMode = const Value.absent(),
                 Value<String> taxMode = const Value.absent(),
                 Value<int> taxRate = const Value.absent(),
+                Value<String?> outingId = const Value.absent(),
+                Value<String?> paidBy = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BillsCompanion.insert(
                 id: id,
@@ -4507,6 +5717,8 @@ class $$BillsTableTableManager
                 splitMode: splitMode,
                 taxMode: taxMode,
                 taxRate: taxRate,
+                outingId: outingId,
+                paidBy: paidBy,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4671,6 +5883,7 @@ typedef $$PeopleTableCreateCompanionBuilder =
       Value<String?> contactId,
       required DateTime updatedAt,
       Value<DateTime?> deletedAt,
+      Value<String?> memberId,
       Value<int> rowid,
     });
 typedef $$PeopleTableUpdateCompanionBuilder =
@@ -4684,6 +5897,7 @@ typedef $$PeopleTableUpdateCompanionBuilder =
       Value<String?> contactId,
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
+      Value<String?> memberId,
       Value<int> rowid,
     });
 
@@ -4794,6 +6008,11 @@ class $$PeopleTableFilterComposer
 
   ColumnFilters<DateTime> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get memberId => $composableBuilder(
+    column: $table.memberId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4920,6 +6139,11 @@ class $$PeopleTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get memberId => $composableBuilder(
+    column: $table.memberId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BillsTableOrderingComposer get billId {
     final $$BillsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -4976,6 +6200,9 @@ class $$PeopleTableAnnotationComposer
 
   GeneratedColumn<DateTime> get deletedAt =>
       $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get memberId =>
+      $composableBuilder(column: $table.memberId, builder: (column) => column);
 
   $$BillsTableAnnotationComposer get billId {
     final $$BillsTableAnnotationComposer composer = $composerBuilder(
@@ -5092,6 +6319,7 @@ class $$PeopleTableTableManager
                 Value<String?> contactId = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String?> memberId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PeopleCompanion(
                 id: id,
@@ -5103,6 +6331,7 @@ class $$PeopleTableTableManager
                 contactId: contactId,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
+                memberId: memberId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5116,6 +6345,7 @@ class $$PeopleTableTableManager
                 Value<String?> contactId = const Value.absent(),
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String?> memberId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PeopleCompanion.insert(
                 id: id,
@@ -5127,6 +6357,7 @@ class $$PeopleTableTableManager
                 contactId: contactId,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
+                memberId: memberId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7608,6 +8839,751 @@ typedef $$MessageTemplatesTableProcessedTableManager =
       TemplateRow,
       PrefetchHooks Function()
     >;
+typedef $$OutingsTableCreateCompanionBuilder =
+    OutingsCompanion Function({
+      required String id,
+      required String title,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<int> rowid,
+    });
+typedef $$OutingsTableUpdateCompanionBuilder =
+    OutingsCompanion Function({
+      Value<String> id,
+      Value<String> title,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<int> rowid,
+    });
+
+final class $$OutingsTableReferences
+    extends BaseReferences<_$AppDatabase, $OutingsTable, OutingRow> {
+  $$OutingsTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static MultiTypedResultKey<$OutingPaymentsTable, List<OutingPaymentRow>>
+  _outingPaymentsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.outingPayments,
+    aliasName: $_aliasNameGenerator(db.outings.id, db.outingPayments.outingId),
+  );
+
+  $$OutingPaymentsTableProcessedTableManager get outingPaymentsRefs {
+    final manager = $$OutingPaymentsTableTableManager(
+      $_db,
+      $_db.outingPayments,
+    ).filter((f) => f.outingId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_outingPaymentsRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$OutingsTableFilterComposer
+    extends Composer<_$AppDatabase, $OutingsTable> {
+  $$OutingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> outingPaymentsRefs(
+    Expression<bool> Function($$OutingPaymentsTableFilterComposer f) f,
+  ) {
+    final $$OutingPaymentsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.outingPayments,
+      getReferencedColumn: (t) => t.outingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OutingPaymentsTableFilterComposer(
+            $db: $db,
+            $table: $db.outingPayments,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$OutingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $OutingsTable> {
+  $$OutingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OutingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OutingsTable> {
+  $$OutingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  Expression<T> outingPaymentsRefs<T extends Object>(
+    Expression<T> Function($$OutingPaymentsTableAnnotationComposer a) f,
+  ) {
+    final $$OutingPaymentsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.outingPayments,
+      getReferencedColumn: (t) => t.outingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OutingPaymentsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.outingPayments,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$OutingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OutingsTable,
+          OutingRow,
+          $$OutingsTableFilterComposer,
+          $$OutingsTableOrderingComposer,
+          $$OutingsTableAnnotationComposer,
+          $$OutingsTableCreateCompanionBuilder,
+          $$OutingsTableUpdateCompanionBuilder,
+          (OutingRow, $$OutingsTableReferences),
+          OutingRow,
+          PrefetchHooks Function({bool outingPaymentsRefs})
+        > {
+  $$OutingsTableTableManager(_$AppDatabase db, $OutingsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OutingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OutingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OutingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutingsCompanion(
+                id: id,
+                title: title,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String title,
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutingsCompanion.insert(
+                id: id,
+                title: title,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$OutingsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({outingPaymentsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (outingPaymentsRefs) db.outingPayments,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (outingPaymentsRefs)
+                    await $_getPrefetchedData<
+                      OutingRow,
+                      $OutingsTable,
+                      OutingPaymentRow
+                    >(
+                      currentTable: table,
+                      referencedTable: $$OutingsTableReferences
+                          ._outingPaymentsRefsTable(db),
+                      managerFromTypedResult: (p0) => $$OutingsTableReferences(
+                        db,
+                        table,
+                        p0,
+                      ).outingPaymentsRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where((e) => e.outingId == item.id),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$OutingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OutingsTable,
+      OutingRow,
+      $$OutingsTableFilterComposer,
+      $$OutingsTableOrderingComposer,
+      $$OutingsTableAnnotationComposer,
+      $$OutingsTableCreateCompanionBuilder,
+      $$OutingsTableUpdateCompanionBuilder,
+      (OutingRow, $$OutingsTableReferences),
+      OutingRow,
+      PrefetchHooks Function({bool outingPaymentsRefs})
+    >;
+typedef $$OutingPaymentsTableCreateCompanionBuilder =
+    OutingPaymentsCompanion Function({
+      required String id,
+      required String outingId,
+      required String fromMember,
+      required String fromName,
+      required String toMember,
+      required String toName,
+      required int amount,
+      required String currency,
+      required DateTime paidAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<int> rowid,
+    });
+typedef $$OutingPaymentsTableUpdateCompanionBuilder =
+    OutingPaymentsCompanion Function({
+      Value<String> id,
+      Value<String> outingId,
+      Value<String> fromMember,
+      Value<String> fromName,
+      Value<String> toMember,
+      Value<String> toName,
+      Value<int> amount,
+      Value<String> currency,
+      Value<DateTime> paidAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<int> rowid,
+    });
+
+final class $$OutingPaymentsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $OutingPaymentsTable, OutingPaymentRow> {
+  $$OutingPaymentsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $OutingsTable _outingIdTable(_$AppDatabase db) =>
+      db.outings.createAlias(
+        $_aliasNameGenerator(db.outingPayments.outingId, db.outings.id),
+      );
+
+  $$OutingsTableProcessedTableManager get outingId {
+    final $_column = $_itemColumn<String>('outing_id')!;
+
+    final manager = $$OutingsTableTableManager(
+      $_db,
+      $_db.outings,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_outingIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$OutingPaymentsTableFilterComposer
+    extends Composer<_$AppDatabase, $OutingPaymentsTable> {
+  $$OutingPaymentsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fromMember => $composableBuilder(
+    column: $table.fromMember,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fromName => $composableBuilder(
+    column: $table.fromName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toMember => $composableBuilder(
+    column: $table.toMember,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get toName => $composableBuilder(
+    column: $table.toName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get currency => $composableBuilder(
+    column: $table.currency,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get paidAt => $composableBuilder(
+    column: $table.paidAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$OutingsTableFilterComposer get outingId {
+    final $$OutingsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.outingId,
+      referencedTable: $db.outings,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OutingsTableFilterComposer(
+            $db: $db,
+            $table: $db.outings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$OutingPaymentsTableOrderingComposer
+    extends Composer<_$AppDatabase, $OutingPaymentsTable> {
+  $$OutingPaymentsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fromMember => $composableBuilder(
+    column: $table.fromMember,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fromName => $composableBuilder(
+    column: $table.fromName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toMember => $composableBuilder(
+    column: $table.toMember,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get toName => $composableBuilder(
+    column: $table.toName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get currency => $composableBuilder(
+    column: $table.currency,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get paidAt => $composableBuilder(
+    column: $table.paidAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$OutingsTableOrderingComposer get outingId {
+    final $$OutingsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.outingId,
+      referencedTable: $db.outings,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OutingsTableOrderingComposer(
+            $db: $db,
+            $table: $db.outings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$OutingPaymentsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OutingPaymentsTable> {
+  $$OutingPaymentsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get fromMember => $composableBuilder(
+    column: $table.fromMember,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fromName =>
+      $composableBuilder(column: $table.fromName, builder: (column) => column);
+
+  GeneratedColumn<String> get toMember =>
+      $composableBuilder(column: $table.toMember, builder: (column) => column);
+
+  GeneratedColumn<String> get toName =>
+      $composableBuilder(column: $table.toName, builder: (column) => column);
+
+  GeneratedColumn<int> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+
+  GeneratedColumn<String> get currency =>
+      $composableBuilder(column: $table.currency, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get paidAt =>
+      $composableBuilder(column: $table.paidAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  $$OutingsTableAnnotationComposer get outingId {
+    final $$OutingsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.outingId,
+      referencedTable: $db.outings,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$OutingsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.outings,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$OutingPaymentsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OutingPaymentsTable,
+          OutingPaymentRow,
+          $$OutingPaymentsTableFilterComposer,
+          $$OutingPaymentsTableOrderingComposer,
+          $$OutingPaymentsTableAnnotationComposer,
+          $$OutingPaymentsTableCreateCompanionBuilder,
+          $$OutingPaymentsTableUpdateCompanionBuilder,
+          (OutingPaymentRow, $$OutingPaymentsTableReferences),
+          OutingPaymentRow,
+          PrefetchHooks Function({bool outingId})
+        > {
+  $$OutingPaymentsTableTableManager(
+    _$AppDatabase db,
+    $OutingPaymentsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OutingPaymentsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OutingPaymentsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OutingPaymentsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> outingId = const Value.absent(),
+                Value<String> fromMember = const Value.absent(),
+                Value<String> fromName = const Value.absent(),
+                Value<String> toMember = const Value.absent(),
+                Value<String> toName = const Value.absent(),
+                Value<int> amount = const Value.absent(),
+                Value<String> currency = const Value.absent(),
+                Value<DateTime> paidAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutingPaymentsCompanion(
+                id: id,
+                outingId: outingId,
+                fromMember: fromMember,
+                fromName: fromName,
+                toMember: toMember,
+                toName: toName,
+                amount: amount,
+                currency: currency,
+                paidAt: paidAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String outingId,
+                required String fromMember,
+                required String fromName,
+                required String toMember,
+                required String toName,
+                required int amount,
+                required String currency,
+                required DateTime paidAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => OutingPaymentsCompanion.insert(
+                id: id,
+                outingId: outingId,
+                fromMember: fromMember,
+                fromName: fromName,
+                toMember: toMember,
+                toName: toName,
+                amount: amount,
+                currency: currency,
+                paidAt: paidAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable(table),
+                  $$OutingPaymentsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({outingId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (outingId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.outingId,
+                                referencedTable: $$OutingPaymentsTableReferences
+                                    ._outingIdTable(db),
+                                referencedColumn:
+                                    $$OutingPaymentsTableReferences
+                                        ._outingIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$OutingPaymentsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OutingPaymentsTable,
+      OutingPaymentRow,
+      $$OutingPaymentsTableFilterComposer,
+      $$OutingPaymentsTableOrderingComposer,
+      $$OutingPaymentsTableAnnotationComposer,
+      $$OutingPaymentsTableCreateCompanionBuilder,
+      $$OutingPaymentsTableUpdateCompanionBuilder,
+      (OutingPaymentRow, $$OutingPaymentsTableReferences),
+      OutingPaymentRow,
+      PrefetchHooks Function({bool outingId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7627,4 +9603,8 @@ class $AppDatabaseManager {
       $$BillTagsTableTableManager(_db, _db.billTags);
   $$MessageTemplatesTableTableManager get messageTemplates =>
       $$MessageTemplatesTableTableManager(_db, _db.messageTemplates);
+  $$OutingsTableTableManager get outings =>
+      $$OutingsTableTableManager(_db, _db.outings);
+  $$OutingPaymentsTableTableManager get outingPayments =>
+      $$OutingPaymentsTableTableManager(_db, _db.outingPayments);
 }
