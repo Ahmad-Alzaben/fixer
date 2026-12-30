@@ -231,5 +231,33 @@ void main() {
         'Dear {name}, kindly send {amount}.',
       );
     });
+
+    testWidgets('bug: editing a template made a copy when the keyboard was '
+        'closed before saving', (tester) async {
+      final h = Harness();
+      await h.templates.save(
+        const MessageTemplate(id: 't1', name: 'Formal', body: 'Dear {name}'),
+      );
+      await pumpApp(tester, harness: h);
+      await openTemplates(tester);
+      await tester.tap(find.text('Formal'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Message'),
+        'Hello {name}',
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(AppBar).last);
+      await tester.pump(); // The keyboard is still sliding away.
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(h.templates.templates.map((t) => t.name), ['Default', 'Formal']);
+      expect(h.templates.templates.last.body, 'Hello {name}');
+    });
   });
 }

@@ -1,6 +1,7 @@
 import 'package:fixer/features/bill/application/bill_editor.dart';
 import 'package:fixer/features/scan/domain/receipt_parser.dart';
 import 'package:fixer/features/scan/presentation/scan_review_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -321,5 +322,80 @@ void main() {
       containerOf(tester).read(billCalculationProvider).total.toDecimalString(),
       '5.670',
     );
+  });
+
+  group('bug: the photo disappeared from the review', () {
+    /// Fixes a price with the keyboard open.
+    Future<void> typePrice(WidgetTester tester) async {
+      await tester.enterText(find.byKey(const ValueKey('scan-price-0')), '7.5');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+    }
+
+    /// The photo, the receipt's own amounts and the edit are all still there.
+    Future<void> expectReviewIntact(WidgetTester tester) async {
+      expect(find.byKey(const ValueKey('scan-photo')), findsOneWidget);
+      expect(find.textContaining('Receipt subtotal: 13.424'), findsOneWidget);
+      expect(find.text('7.5'), findsOneWidget);
+      await tester.tap(find.byTooltip('Open receipt photo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Receipt photo'), findsOneWidget);
+    }
+
+    Future<void> startReview(WidgetTester tester) async {
+      final h = await pumpApp(tester);
+      h.scanner.next = chili;
+      await addPerson(tester, 'A');
+      await scan(tester);
+    }
+
+    testWidgets('after a tap outside the field closed the keyboard', (
+      tester,
+    ) async {
+      await startReview(tester);
+      await typePrice(tester);
+
+      await tester.tap(find.text('Check receipt'));
+      await tester.pump(); // The keyboard is still sliding away.
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await expectReviewIntact(tester);
+    });
+
+    testWidgets('after leaving the app while typing', (tester) async {
+      await startReview(tester);
+      await typePrice(tester);
+
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await expectReviewIntact(tester);
+    });
+
+    testWidgets('on iOS, when the Done bar came and went', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        await startReview(tester);
+        await typePrice(tester);
+        await tester.tap(find.widgetWithText(TextButton, 'Done'));
+        await tester.pump();
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pumpAndSettle();
+        await expectReviewIntact(tester);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   });
 }

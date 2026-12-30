@@ -43,7 +43,7 @@ class _KeyboardDismissState extends State<KeyboardDismiss> {
 
   @override
   Widget build(BuildContext context) {
-    Widget child = GestureDetector(
+    final child = GestureDetector(
       behavior: HitTestBehavior.translucent,
       excludeFromSemantics: true,
       onTap: _closeKeyboard,
@@ -56,43 +56,47 @@ class _KeyboardDismissState extends State<KeyboardDismiss> {
         defaultTargetPlatform == TargetPlatform.iOS &&
         keyboard > 0 &&
         isTextFieldFocused();
-    if (!showBar) return child;
-
-    // Screens make room for the bar as if the keyboard were taller, so the
-    // focused field is never hidden behind it.
-    child = MediaQuery(
-      data: media.copyWith(
-        viewInsets: media.viewInsets.copyWith(
-          bottom: keyboard + KeyboardDismiss.barHeight,
-        ),
-      ),
-      child: child,
-    );
     final accent = Theme.of(context).colorScheme.primary;
     return Stack(
       children: [
-        Positioned.fill(child: child),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: keyboard,
-          height: KeyboardDismiss.barHeight,
-          child: Material(
-            color: AppColors.surface,
-            shape: const Border(top: BorderSide(color: AppColors.outline)),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _closeKeyboard,
-                style: TextButton.styleFrom(foregroundColor: accent),
-                child: const Text(
-                  'Done',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+        // Always the same widgets around the child, bar or no bar: a change
+        // here would recreate the router (see [StaleInsetGuard]).
+        Positioned.fill(
+          child: MediaQuery(
+            // Screens make room for the bar as if the keyboard were taller,
+            // so the focused field is never hidden behind it.
+            data: showBar
+                ? media.copyWith(
+                    viewInsets: media.viewInsets.copyWith(
+                      bottom: keyboard + KeyboardDismiss.barHeight,
+                    ),
+                  )
+                : media,
+            child: child,
+          ),
+        ),
+        if (showBar)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: keyboard,
+            height: KeyboardDismiss.barHeight,
+            child: Material(
+              color: AppColors.surface,
+              shape: const Border(top: BorderSide(color: AppColors.outline)),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _closeKeyboard,
+                  style: TextButton.styleFrom(foregroundColor: accent),
+                  child: const Text(
+                    'Done',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

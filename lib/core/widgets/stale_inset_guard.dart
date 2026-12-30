@@ -45,11 +45,14 @@ class _StaleInsetGuardState extends State<StaleInsetGuard> {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    if (media.viewInsets.bottom == 0 || isTextFieldFocused()) {
-      return widget.child;
-    }
+    final stale = media.viewInsets.bottom != 0 && !isTextFieldFocused();
+    // Always the same widgets around the child: adding or removing one here
+    // would recreate the router, which then loses what a screen was opened
+    // with (the scanned photo, the template being edited).
     return MediaQuery(
-      data: media.copyWith(viewInsets: media.viewInsets.copyWith(bottom: 0)),
+      data: stale
+          ? media.copyWith(viewInsets: media.viewInsets.copyWith(bottom: 0))
+          : media,
       child: widget.child,
     );
   }
